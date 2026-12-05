@@ -62,8 +62,8 @@ cargo test --locked --manifest-path core/Cargo.toml
 
 ### macOS
 ```sh
-./build.sh            # build/Snowhush.app, signed ad hoc
-open build/Snowhush.app
+./build.sh            # build/Niphetos.app, signed ad hoc
+open build/Niphetos.app
 ```
 
 ## License

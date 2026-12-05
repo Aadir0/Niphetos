@@ -1,4 +1,4 @@
-"""Packs the app icon at the sizes Windows asks for into assets/Snowhush.ico, as PNG-compressed images.
+"""Packs the app icon at the sizes Windows asks for into assets/Niphetos.ico, as PNG-compressed images.
 
 Usage: python3 scripts/make-ico.py  (run from windows/, needs macOS sips)
 """
@@ -9,7 +9,7 @@ import tempfile
 
 SIZES = [16, 20, 24, 32, 40, 48, 64, 256]
 SOURCE = "../site/assets/icon-512.png"
-TARGET = "assets/Snowhush.ico"
+TARGET = "assets/Niphetos.ico"
 
 images = []
 with tempfile.TemporaryDirectory() as folder:

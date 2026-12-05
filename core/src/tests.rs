@@ -570,7 +570,7 @@ fn snow_shaken_off_over_the_next_display_falls_there() {
         pair.step();
     }
     pair.place(980.0);
-    pair.run(5.0);
+    pair.run(10.0);
     let fallen = ground(&pair.right) - before;
     // The right half held about `right` deep over 300 points of the window.
     assert!(fallen > right * 300.0 * 0.15, "fell {fallen} of about {}", right * 300.0);

@@ -34,7 +34,7 @@
 "performance" = "Максимальна продуктивність";
 "login" = "Відкривати під час входу";
 "updates" = "Перевірити оновлення…";
-"support" = "Підтримати Snowhush";
+"support" = "Підтримати Niphetos";
 "quit" = "Вийти";
 
 "clear.snow" = "Прибрати сніг";
@@ -44,28 +44,28 @@
 "clear.snow.blossom" = "Прибрати сніг і пелюстки";
 "clear.autumn.blossom" = "Прибрати листя і пелюстки";
 
-"welcome.mac" = "Snowhush живе в рядку меню. Натисніть на сніжинку, щоб змінити снігопад, дати заметам розтанути або сховати сніг за вікна. Змахніть його курсором.";
-"welcome.windows" = "Snowhush живе в області сповіщень. Натисніть на його значок, щоб змінити снігопад, дати заметам розтанути або прибрати сніг з вікон. Змахніть його курсором.";
+"welcome.mac" = "Niphetos живе в рядку меню. Натисніть на сніжинку, щоб змінити снігопад, дати заметам розтанути або сховати сніг за вікна. Змахніть його курсором.";
+"welcome.windows" = "Niphetos живе в області сповіщень. Натисніть на його значок, щоб змінити снігопад, дати заметам розтанути або прибрати сніг з вікон. Змахніть його курсором.";
 "welcome.start" = "Почати";
 
-"update.ask" = "Доступний Snowhush {version}. У вас {current}.\n\nЗавантажити зараз?";
-"update.available" = "Доступний Snowhush {version}";
+"update.ask" = "Доступний Niphetos {version}. У вас {current}.\n\nЗавантажити зараз?";
+"update.available" = "Доступний Niphetos {version}";
 "update.click" = "Натисніть, щоб завантажити.";
-"update.latest" = "У вас остання версія.\n\nSnowhush {current} — найновіша.";
+"update.latest" = "У вас остання версія.\n\nNiphetos {current} — найновіша.";
 "update.failed" = "Не вдалося перевірити оновлення.";
 "shortcut" = "Сніг на робочому столі";
 
 "setup.fresh" = "Версія {version}. Встановлюється лише для вас, без прав адміністратора.";
 "setup.install" = "Встановити";
-"setup.newer" = "Snowhush {old} оновиться до {version}. Налаштування залишаться без змін.";
+"setup.newer" = "Niphetos {old} оновиться до {version}. Налаштування залишаться без змін.";
 "setup.update" = "Оновити";
-"setup.same" = "Snowhush {old} вже встановлено. Повторне встановлення {version} його відновить.";
+"setup.same" = "Niphetos {old} вже встановлено. Повторне встановлення {version} його відновить.";
 "setup.reinstall" = "Перевстановити";
-"setup.older" = "Замінює Snowhush {old} старішою версією {version}.";
+"setup.older" = "Замінює Niphetos {old} старішою версією {version}.";
 "setup.downgrade" = "Відкотити";
 "setup.installing" = "Встановлення…";
 "setup.settle" = "Хай уляжеться.";
-"setup.done" = "Snowhush встановлено. Він є в меню «Пуск».";
-"setup.open" = "Відкрити Snowhush";
+"setup.done" = "Niphetos встановлено. Він є в меню «Пуск».";
+"setup.open" = "Відкрити Niphetos";
 "setup.failed" = "Не вдалося встановити: {error}.";
 "setup.retry" = "Повторити";

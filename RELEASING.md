@@ -19,7 +19,7 @@ Bumps the version, signs and notarizes the macOS build, and publishes release ar
 One-time setup on the macOS release machine:
 
 - a "Developer ID Application" certificate in the keychain;
-- a notarytool profile: `xcrun notarytool store-credentials snowhush --apple-id <apple-id> --team-id <team-id>`;
+- a notarytool profile: `xcrun notarytool store-credentials niphetos --apple-id <apple-id> --team-id <team-id>`;
 - the Sparkle EdDSA private key in the login keychain (`.build/sparkle-tools/bin/generate_keys`); its public key is `SUPublicEDKey` in `Resources/Info.plist`;
 - for cross-compiling Windows from macOS: `rustup target add x86_64-pc-windows-msvc` and `cargo install cargo-xwin`.
 

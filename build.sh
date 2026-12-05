@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Builds build/Snowhush.app for Apple silicon and Intel.
+# Builds build/Niphetos.app for Apple silicon and Intel.
 # Signs ad hoc for local use; set IDENTITY to a "Developer ID Application" identity for a release build.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -8,14 +8,14 @@ flags=(-c release --arch arm64 --arch x86_64)
 swift build "${flags[@]}"
 products="$(swift build "${flags[@]}" --show-bin-path)"
 
-app=build/Snowhush.app
+app=build/Niphetos.app
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Frameworks"
 # Swift Build stamps the binary with the deployment target as its SDK, and macOS then draws the app in its old
 # look, without Liquid Glass.
 minimum=$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' Resources/Info.plist)
 vtool -set-build-version macos "$minimum" "$(xcrun --sdk macosx --show-sdk-version)" -replace \
-    -output "$app/Contents/MacOS/Snowhush" "$products/Snowhush"
+    -output "$app/Contents/MacOS/Niphetos" "$products/Niphetos"
 ditto "$products/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
 cp Resources/Info.plist "$app/Contents/"
 cp Resources/AppIcon.icns "$app/Contents/Resources/"

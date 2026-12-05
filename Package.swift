@@ -2,16 +2,16 @@
 import PackageDescription
 
 let package = Package(
-    name: "Snowhush",
+    name: "Niphetos",
     platforms: [.macOS(.v14)],
     dependencies: [
         .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.0"),
     ],
     targets: [
         .executableTarget(
-            name: "Snowhush",
+            name: "Niphetos",
             dependencies: [.product(name: "Sparkle", package: "Sparkle")],
-            path: "Sources/Snowhush",
+            path: "Sources/Niphetos",
             // The per-frame loops reach class properties millions of times a second; Swift's runtime exclusivity
             // checks around each access cost as much as the physics itself.
             swiftSettings: [.unsafeFlags(["-enforce-exclusivity=unchecked"], .when(configuration: .release))],

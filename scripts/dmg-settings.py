@@ -1,5 +1,5 @@
-# Layout of the Snowhush disk image window, for dmgbuild.
-# Usage: dmgbuild -s scripts/dmg-settings.py -D app=<Snowhush.app> -D background=<background.tiff> Snowhush <output.dmg>
+# Layout of the Niphetos disk image window, for dmgbuild.
+# Usage: dmgbuild -s scripts/dmg-settings.py -D app=<Niphetos.app> -D background=<background.tiff> Niphetos <output.dmg>
 import os.path
 
 app = defines["app"]

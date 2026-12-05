@@ -34,7 +34,7 @@
 "performance" = "Performances maximales";
 "login" = "Ouvrir à la connexion";
 "updates" = "Rechercher les mises à jour…";
-"support" = "Soutenir Snowhush";
+"support" = "Soutenir Niphetos";
 "quit" = "Quitter";
 
 "clear.snow" = "Effacer la neige";
@@ -44,28 +44,28 @@
 "clear.snow.blossom" = "Effacer la neige et les pétales";
 "clear.autumn.blossom" = "Effacer les feuilles et les pétales";
 
-"welcome.mac" = "Snowhush vit dans la barre des menus. Cliquez sur le flocon pour changer la chute de neige, laisser fondre les congères ou garder la neige derrière vos fenêtres. Balayez-la avec le curseur.";
-"welcome.windows" = "Snowhush vit dans la zone de notification. Cliquez sur son icône pour changer la chute de neige, laisser fondre les congères ou garder la neige hors de vos fenêtres. Balayez-la avec le curseur.";
+"welcome.mac" = "Niphetos vit dans la barre des menus. Cliquez sur le flocon pour changer la chute de neige, laisser fondre les congères ou garder la neige derrière vos fenêtres. Balayez-la avec le curseur.";
+"welcome.windows" = "Niphetos vit dans la zone de notification. Cliquez sur son icône pour changer la chute de neige, laisser fondre les congères ou garder la neige hors de vos fenêtres. Balayez-la avec le curseur.";
 "welcome.start" = "Commencer";
 
-"update.ask" = "Snowhush {version} est disponible. Vous avez la version {current}.\n\nLa télécharger maintenant ?";
-"update.available" = "Snowhush {version} est disponible";
+"update.ask" = "Niphetos {version} est disponible. Vous avez la version {current}.\n\nLa télécharger maintenant ?";
+"update.available" = "Niphetos {version} est disponible";
 "update.click" = "Cliquez pour la télécharger.";
-"update.latest" = "Vous êtes à jour.\n\nSnowhush {current} est la dernière version.";
+"update.latest" = "Vous êtes à jour.\n\nNiphetos {current} est la dernière version.";
 "update.failed" = "Impossible de rechercher les mises à jour.";
 "shortcut" = "De la neige sur votre bureau";
 
 "setup.fresh" = "Version {version}. S'installe pour vous seul, sans droits d'administrateur.";
 "setup.install" = "Installer";
-"setup.newer" = "Met à jour Snowhush {old} vers la version {version}. Vos réglages restent tels quels.";
+"setup.newer" = "Met à jour Niphetos {old} vers la version {version}. Vos réglages restent tels quels.";
 "setup.update" = "Mettre à jour";
-"setup.same" = "Snowhush {old} est déjà là. Réinstaller la version {version} le répare.";
+"setup.same" = "Niphetos {old} est déjà là. Réinstaller la version {version} le répare.";
 "setup.reinstall" = "Réinstaller";
-"setup.older" = "Remplace Snowhush {old} par la version {version}, plus ancienne.";
+"setup.older" = "Remplace Niphetos {old} par la version {version}, plus ancienne.";
 "setup.downgrade" = "Rétrograder";
 "setup.installing" = "Installation…";
 "setup.settle" = "Laissez-la se poser.";
-"setup.done" = "Snowhush est installé. Vous le trouverez dans le menu Démarrer.";
-"setup.open" = "Ouvrir Snowhush";
+"setup.done" = "Niphetos est installé. Vous le trouverez dans le menu Démarrer.";
+"setup.open" = "Ouvrir Niphetos";
 "setup.failed" = "Installation impossible : {error}.";
 "setup.retry" = "Réessayer";

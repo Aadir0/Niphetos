@@ -1,21 +1,21 @@
 #!/bin/zsh
 # Builds, signs, notarizes and publishes a release on GitHub.
-# The release carries Snowhush.dmg, which the site's Download button and Sparkle both fetch,
+# The release carries Niphetos.dmg, which the site's Download button and Sparkle both fetch,
 # appcast.xml, which the app reads from the latest release to find updates,
-# and Snowhush-Setup.exe for Windows, whose app looks for it on the latest release to find updates.
+# and Niphetos-Setup.exe for Windows, whose app looks for it on the latest release to find updates.
 # Once it is published, GitHub Actions adds the Linux packages to it: .github/workflows/release.yml.
 # When the Homebrew tap repository exists (HOMEBREW_TAP, default mbezruchko/homebrew-tap), its cask follows along.
 #
 # Usage: ./release.sh <version> [notes]
-# Needs: a "Developer ID Application" identity, a notarytool keychain profile (NOTARY_PROFILE, default "snowhush"),
+# Needs: a "Developer ID Application" identity, a notarytool keychain profile (NOTARY_PROFILE, default "niphetos"),
 # the Sparkle EdDSA key in the login keychain, gh signed in, and cargo-xwin for Windows.
 set -euo pipefail
 cd "$(dirname "$0")"
 
 version=${1:?usage: ./release.sh <version> [notes]}
-notes=${2:-"Snowhush $version"}
-repository=mbezruchko/Snowhush
-profile=${NOTARY_PROFILE:-snowhush}
+notes=${2:-"Niphetos $version"}
+repository=mbezruchko/Niphetos
+profile=${NOTARY_PROFILE:-niphetos}
 sparkle_version=2.10.0
 dmgbuild_version=1.6.7
 tools=.build/sparkle-tools
@@ -56,14 +56,14 @@ fi
 if [[ "$(sed -n 's/^version = "\(.*\)"$/\1/p' linux/Cargo.toml | head -1)" != "$version" ]]; then
     sed -i '' "1,/^version = /s/^version = \".*\"/version = \"$version\"/" linux/Cargo.toml
     # The Linux app's dependencies needn't be on this Mac, so its lockfile is edited rather than resolved again.
-    perl -0pi -e "s/(name = \"snowhush\"\nversion = )\"[^\"]*\"/\${1}\"$version\"/" linux/Cargo.lock
+    perl -0pi -e "s/(name = \"niphetos\"\nversion = )\"[^\"]*\"/\${1}\"$version\"/" linux/Cargo.lock
     sed -i '' "s/^pkgver=.*/pkgver=$version/" linux/packaging/PKGBUILD
     bumped+=(linux/Cargo.toml linux/Cargo.lock linux/packaging/PKGBUILD)
 fi
 (( ${#bumped} )) && git commit -qm "chore: release v$version" "${bumped[@]}"
 
 ./build.sh
-app=build/Snowhush.app
+app=build/Niphetos.app
 dist=dist
 rm -rf "$dist"
 mkdir -p "$dist/appcast"
@@ -73,28 +73,28 @@ notarize() {
 }
 
 echo "Notarizing the app…"
-ditto -c -k --keepParent "$app" "$dist/Snowhush.zip"
-notarize "$dist/Snowhush.zip"
+ditto -c -k --keepParent "$app" "$dist/Niphetos.zip"
+notarize "$dist/Niphetos.zip"
 xcrun stapler staple "$app"
-rm "$dist/Snowhush.zip"
+rm "$dist/Niphetos.zip"
 
 echo "Packing the disk image…"
 artwork=$(mktemp -d)
 swift scripts/make-dmg-background.swift "$artwork/background.png" 1 >/dev/null
 swift scripts/make-dmg-background.swift "$artwork/background@2x.png" 2 >/dev/null
 tiffutil -cathidpicheck "$artwork/background.png" "$artwork/background@2x.png" -out "$artwork/background.tiff" 2>/dev/null
-"$dmgbuild" -s scripts/dmg-settings.py -D app="$app" -D background="$artwork/background.tiff" Snowhush "$dist/Snowhush.dmg" 2>/dev/null
+"$dmgbuild" -s scripts/dmg-settings.py -D app="$app" -D background="$artwork/background.tiff" Niphetos "$dist/Niphetos.dmg" 2>/dev/null
 rm -rf "$artwork"
-codesign --force --timestamp --sign "$IDENTITY" "$dist/Snowhush.dmg"
-notarize "$dist/Snowhush.dmg"
-xcrun stapler staple "$dist/Snowhush.dmg"
+codesign --force --timestamp --sign "$IDENTITY" "$dist/Niphetos.dmg"
+notarize "$dist/Niphetos.dmg"
+xcrun stapler staple "$dist/Niphetos.dmg"
 
 echo "Building for Windows…"
 windows/build.sh "$dist" >/dev/null
 
 echo "Writing the appcast…"
-cp "$dist/Snowhush.dmg" "$dist/appcast/Snowhush.dmg"
-print -r -- "<p>$notes</p>" > "$dist/appcast/Snowhush.html"
+cp "$dist/Niphetos.dmg" "$dist/appcast/Niphetos.dmg"
+print -r -- "<p>$notes</p>" > "$dist/appcast/Niphetos.html"
 "$tools/bin/generate_appcast" \
     --download-url-prefix "https://github.com/$repository/releases/download/v$version/" \
     --embed-release-notes \
@@ -104,8 +104,8 @@ print -r -- "<p>$notes</p>" > "$dist/appcast/Snowhush.html"
 echo "Publishing v$version…"
 git push -q origin HEAD
 # The tag goes on the commit just built, whichever branch it is on.
-gh release create "v$version" "$dist/Snowhush.dmg" "$dist/appcast/appcast.xml" "$dist/Snowhush-Setup.exe" \
-    --repo "$repository" --target "$(git rev-parse HEAD)" --title "Snowhush $version" --notes "$notes"
+gh release create "v$version" "$dist/Niphetos.dmg" "$dist/appcast/appcast.xml" "$dist/Niphetos-Setup.exe" \
+    --repo "$repository" --target "$(git rev-parse HEAD)" --title "Niphetos $version" --notes "$notes"
 echo "Released https://github.com/$repository/releases/tag/v$version"
 echo "GitHub Actions is adding the Linux packages; once they are there, linux/packaging/aur/update.sh $version brings the AUR package along."
 
@@ -115,9 +115,9 @@ if gh repo view "$tap_repository" >/dev/null 2>&1; then
     tap=$(mktemp -d)
     gh repo clone "$tap_repository" "$tap" -- -q
     mkdir -p "$tap/Casks"
-    scripts/make-cask.sh "$version" "$dist/Snowhush.dmg" > "$tap/Casks/snowhush.rb"
-    git -C "$tap" add Casks/snowhush.rb
-    git -C "$tap" commit -qm "snowhush $version"
+    scripts/make-cask.sh "$version" "$dist/Niphetos.dmg" > "$tap/Casks/niphetos.rb"
+    git -C "$tap" add Casks/niphetos.rb
+    git -C "$tap" commit -qm "niphetos $version"
     git -C "$tap" push -q
     rm -rf "$tap"
 fi
