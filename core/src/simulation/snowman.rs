@@ -8,11 +8,11 @@
 //! Middle-click off the snow throws a snowball at the cursor/targets; snowballs can also break hanging icicles.
 //! Each snowman throws snowballs to randomized locations independently!
 
-use std::collections::HashMap;
-use std::f32::consts::TAU;
-use super::{Air, Grain, Mote, Mode, Sprite, WindowId, WindowSurface};
+use super::{Air, Grain, Mode, Mote, Sprite, WindowId, WindowSurface};
 use crate::geometry::V2;
 use crate::layer::SnowLayer;
+use std::collections::HashMap;
+use std::f32::consts::TAU;
 
 /// State of the snowman's animation and AI.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -28,9 +28,9 @@ pub enum SnowmanAction {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Snowman {
-    pub position: V2, // World base position (clamped inside screen)
+    pub position: V2,                         // World base position (clamped inside screen)
     pub bound_window: Option<(WindowId, V2)>, // Optional window binding (id, offset from window origin)
-    pub falling_vel: Option<f32>, // Falling under gravity if window dock closed/minimized
+    pub falling_vel: Option<f32>,             // Falling under gravity if window dock closed/minimized
     pub size: f32,
     pub base_radius: f32,
     pub torso_radius: f32,
@@ -49,7 +49,9 @@ pub struct Snowman {
     pub seed: f32,
     pub hat_style: u8,   // 0 = Top Hat, 1 = Beanie, 2 = Bucket, 3 = Bare
     pub scarf_style: u8, // 0 = Red, 1 = Blue, 2 = Green, 3 = Gold, 4 = Purple, 5 = Teal
-    pub twig_style: u8,  // 0 = Twigs, 1 = Broomstick, 2 = Waving
+    pub twig_style: u8,  // 0 = Twigs, 1 = Broomstick, 2 = Waving, 3 = Candy Stick
+    pub roam_dir: f32,
+    pub roam_timer: f32,
 }
 
 impl Snowman {
@@ -79,7 +81,7 @@ impl Snowman {
 
         let hat_style = ((seed * 7.3) as usize % 4) as u8;
         let scarf_style = ((seed * 19.1) as usize % 6) as u8;
-        let twig_style = ((seed * 13.7) as usize % 3) as u8;
+        let twig_style = 3u8;
 
         Snowman {
             position: clamped_pos,
@@ -104,6 +106,8 @@ impl Snowman {
             hat_style,
             scarf_style,
             twig_style,
+            roam_dir: if seed < 0.5 { -1.0 } else { 1.0 },
+            roam_timer: 2.0 + seed * 3.5,
         }
     }
 
@@ -173,23 +177,9 @@ pub struct Snowball {
 impl Snowball {
     pub fn new(from: V2, to: V2, target_layer: Option<WindowId>, from_player: bool, radius: f32) -> Snowball {
         let dist = (to - from).length();
-        let duration = if from_player {
-            (dist / 950.0).clamp(0.38, 0.70)
-        } else {
-            (dist / 650.0).clamp(0.45, 1.1)
-        };
+        let duration = if from_player { (dist / 950.0).clamp(0.38, 0.70) } else { (dist / 650.0).clamp(0.45, 1.1) };
         let arc_height = (dist * 0.18).clamp(25.0, 140.0);
-        Snowball {
-            from,
-            to,
-            target_layer,
-            age: 0.0,
-            duration,
-            arc_height,
-            from_player,
-            spin: 0.0,
-            radius: radius.max(4.0),
-        }
+        Snowball { from, to, target_layer, age: 0.0, duration, arc_height, from_player, spin: 0.0, radius: radius.max(4.0) }
     }
 
     pub fn progress(&self) -> f32 {
@@ -259,11 +249,7 @@ impl SnowSplat {
 
     pub fn alpha(&self) -> f32 {
         let t = self.age / self.max_age;
-        if t < 0.75 {
-            0.95
-        } else {
-            0.95 * (1.0 - (t - 0.75) / 0.25)
-        }
+        if t < 0.75 { 0.95 } else { 0.95 * (1.0 - (t - 0.75) / 0.25) }
     }
 }
 
@@ -450,13 +436,7 @@ impl SnowballFight {
     }
 
     /// Checks if cursor is near actual accumulated snow (snow_depth >= 1.0).
-    pub fn is_on_snow_accumulation(
-        &self,
-        cursor: V2,
-        layers: &[SnowLayer],
-        ids: &[WindowId],
-        surfaces: &[WindowSurface],
-    ) -> bool {
+    pub fn is_on_snow_accumulation(&self, cursor: V2, layers: &[SnowLayer], ids: &[WindowId], surfaces: &[WindowSurface]) -> bool {
         Self::surface_under_cursor(cursor, layers, ids, surfaces).is_some()
     }
 
@@ -489,13 +469,7 @@ impl SnowballFight {
     }
 
     /// Looks up the actual snowpile surface Y coordinate beneath `x` on the given window or ground.
-    fn snowpile_surface_y(
-        layers: &[SnowLayer],
-        ids: &[WindowId],
-        surfaces: &[WindowSurface],
-        bound_window: Option<WindowId>,
-        x: f32,
-    ) -> f32 {
+    fn snowpile_surface_y(layers: &[SnowLayer], ids: &[WindowId], surfaces: &[WindowSurface], bound_window: Option<WindowId>, x: f32) -> f32 {
         match bound_window {
             Some(win_id) => {
                 if let Some(li) = ids.iter().position(|&id| id == win_id) {
@@ -548,9 +522,10 @@ impl SnowballFight {
                 let seat_y = if on_window { snow_y } else { (snow_y - base_sphere.radius * 0.14).max(0.0) };
                 let snowman_pos = V2::new(base_sphere.position.x, seat_y);
                 let bound_window = base_sphere.bound_window.and_then(|win_id| {
-                    surfaces.iter().find(|s| s.id == win_id).map(|surf| {
-                        (win_id, V2::new(snowman_pos.x - surf.frame.x, (seat_y - surf.frame.max_y()).max(0.0)))
-                    })
+                    surfaces
+                        .iter()
+                        .find(|s| s.id == win_id)
+                        .map(|surf| (win_id, V2::new(snowman_pos.x - surf.frame.x, (seat_y - surf.frame.max_y()).max(0.0))))
                 });
 
                 self.rng_seed = (self.rng_seed * 17.3 + 0.19).fract();
@@ -565,6 +540,9 @@ impl SnowballFight {
                     screen_height,
                     self.rng_seed,
                 );
+                if self.is_halloween {
+                    sm.hat_style = 6;
+                }
                 sm.action = SnowmanAction::Idle { next_throw: 3.0 + self.rng_seed * 2.5 };
                 sm.wobble = 0.0;
                 self.snowmen.push(sm);
@@ -615,11 +593,7 @@ impl SnowballFight {
                 let sink_offset = ball.radius * 0.45;
                 let land_pos = V2::new(land_x, land_snow_y + sink_offset);
 
-                self.piled.push(PiledSphere {
-                    position: land_pos,
-                    radius: ball.radius,
-                    bound_window: base_sphere.bound_window,
-                });
+                self.piled.push(PiledSphere { position: land_pos, radius: ball.radius, bound_window: base_sphere.bound_window });
 
                 for k in 0..5 {
                     air.grains.push(Grain {
@@ -642,9 +616,7 @@ impl SnowballFight {
             let mut place_pos = cursor;
             let mut bound_win = None;
             for surf in surfaces {
-                if cursor.x >= surf.frame.min_x() && cursor.x <= surf.frame.max_x()
-                    && (cursor.y - surf.frame.max_y()).abs() < 100.0
-                {
+                if cursor.x >= surf.frame.min_x() && cursor.x <= surf.frame.max_x() && (cursor.y - surf.frame.max_y()).abs() < 100.0 {
                     let half_b = ball.radius.min(surf.frame.width * 0.45);
                     let ox = (cursor.x - surf.frame.x).clamp(half_b, (surf.frame.width - half_b).max(half_b));
                     let wx = surf.frame.x + ox;
@@ -659,11 +631,7 @@ impl SnowballFight {
                 place_pos = V2::new(cursor.x, snow_y + sink_offset);
             }
 
-            self.piled.push(PiledSphere {
-                position: place_pos,
-                radius: ball.radius,
-                bound_window: bound_win,
-            });
+            self.piled.push(PiledSphere { position: place_pos, radius: ball.radius, bound_window: bound_win });
 
             for k in 0..6 {
                 air.grains.push(Grain {
@@ -680,6 +648,32 @@ impl SnowballFight {
             }
             true
         }
+    }
+
+    /// Places a carved pumpkin head directly onto a nearby base snowball in Halloween mode.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn place_pumpkin_on_base(
+        &mut self,
+        cursor: V2,
+        layers: &[SnowLayer],
+        ids: &[WindowId],
+        surfaces: &[WindowSurface],
+        screen_width: f32,
+        screen_height: f32,
+        air: &mut Air,
+    ) -> bool {
+        let Some(base_idx) = self.piled.iter().position(|s| {
+            let dx = (cursor.x - s.position.x).abs();
+            let dy = cursor.y - s.position.y;
+            dx < s.radius * 2.2 && dy >= -s.radius * 1.2 && dy < s.radius * 3.5
+        }) else {
+            return false;
+        };
+        let base_sphere = self.piled[base_idx];
+        let head_r = (base_sphere.radius * 0.72).clamp(10.0, 16.0);
+        self.held_ball =
+            Some(RollingBall { position: cursor, radius: head_r, max_radius: head_r, stage: 1, spin: 0.0, bound_window: base_sphere.bound_window });
+        self.place_held_ball(base_sphere.position + V2::new(0.0, base_sphere.radius), layers, ids, surfaces, screen_width, screen_height, air)
     }
 
     /// Cycles snowman accessories (hat, scarf, or twig/broom) when clicked with modifiers or middle-click.
@@ -741,14 +735,7 @@ impl SnowballFight {
     /// Interactive click on a snowman (without holding a snowball or modifier keys):
     /// Snowman hops with a delighted wobble, waves both arms cheerfully, faces the cursor,
     /// and shakes off a dusting of glistening snow motes!
-    pub(super) fn handle_click(
-        &mut self,
-        _cursor: V2,
-        _surfaces: &[WindowSurface],
-        _screen_width: f32,
-        _screen_height: f32,
-        _air: &mut Air,
-    ) -> bool {
+    pub(super) fn handle_click(&mut self, _cursor: V2, _surfaces: &[WindowSurface], _screen_width: f32, _screen_height: f32, _air: &mut Air) -> bool {
         false
     }
 
@@ -757,14 +744,7 @@ impl SnowballFight {
     ///    - Click head: Head breaks into accessories/crumbs, lower snowball stays on ground as a placed sphere!
     ///    - Click base: Base breaks into twig arms/buttons, head snowball drops to ground as a placed sphere!
     /// 2. If clicking an existing placed sphere: Destroys it into snow crumbs/motes!
-    pub(super) fn handle_right_click(
-        &mut self,
-        cursor: V2,
-        surfaces: &[WindowSurface],
-        screen_width: f32,
-        screen_height: f32,
-        air: &mut Air,
-    ) {
+    pub(super) fn handle_right_click(&mut self, cursor: V2, surfaces: &[WindowSurface], screen_width: f32, screen_height: f32, air: &mut Air) {
         if let Some(ball) = self.held_ball.take() {
             for k in 0..10 {
                 let angle = (k as f32 / 10.0) * TAU;
@@ -864,11 +844,7 @@ impl SnowballFight {
                 }
 
                 // Lower snowball remains placed at base position!
-                self.piled.push(PiledSphere {
-                    position: c_base,
-                    radius: sm.base_radius,
-                    bound_window: bound_win,
-                });
+                self.piled.push(PiledSphere { position: c_base, radius: sm.base_radius, bound_window: bound_win });
             } else {
                 // Lower snowball (base) breaks!
                 // Scatter twig arms
@@ -930,11 +906,7 @@ impl SnowballFight {
                 // Upper snowball drops down to the surface ledge to become a PiledSphere!
                 let surface_y = base_pos.y;
                 let new_head_pos = V2::new(base_pos.x, surface_y + sm.head_radius * 0.5);
-                self.piled.push(PiledSphere {
-                    position: new_head_pos,
-                    radius: sm.head_radius,
-                    bound_window: bound_win,
-                });
+                self.piled.push(PiledSphere { position: new_head_pos, radius: sm.head_radius, bound_window: bound_win });
                 // Small drop settle puff
                 for k in 0..5 {
                     air.grains.push(Grain {
@@ -1030,14 +1002,12 @@ impl SnowballFight {
                     // Snowman can ONLY be on window docks or taskbar place:
                     let mut placed_on_window = false;
                     for surf in surfaces {
-                        if drag_pos.x >= surf.frame.min_x() && drag_pos.x <= surf.frame.max_x()
-                            && (drag_pos.y - surf.frame.max_y()).abs() < 100.0
-                        {
+                        if drag_pos.x >= surf.frame.min_x() && drag_pos.x <= surf.frame.max_x() && (drag_pos.y - surf.frame.max_y()).abs() < 100.0 {
                             let half_b = sm.base_radius.min(surf.frame.width * 0.45);
                             let min_ox = half_b;
                             let max_ox = (surf.frame.width - half_b).max(min_ox);
                             let ox = (cx - surf.frame.x).clamp(min_ox, max_ox);
-                            sm.bound_window = Some((surf.id, V2::new(ox, surf.frame.height)));
+                            sm.bound_window = Some((surf.id, V2::new(ox, 0.0)));
                             sm.position = V2::new(surf.frame.x + ox, surf.frame.max_y());
                             sm.falling_vel = None;
                             placed_on_window = true;
@@ -1061,12 +1031,7 @@ impl SnowballFight {
 
     /// Finds a snow surface near the cursor (ground drift or window top ledge)
     /// ONLY if real accumulated snow exists (snow_depth >= 3.0).
-    fn surface_under_cursor(
-        cursor: V2,
-        layers: &[SnowLayer],
-        ids: &[WindowId],
-        surfaces: &[WindowSurface],
-    ) -> Option<(Option<WindowId>, f32)> {
+    fn surface_under_cursor(cursor: V2, layers: &[SnowLayer], ids: &[WindowId], surfaces: &[WindowSurface]) -> Option<(Option<WindowId>, f32)> {
         // 1. Check window top ledges
         for surf in surfaces {
             if surf.frame.width >= 120.0 && cursor.x >= surf.frame.min_x() + 8.0 && cursor.x <= surf.frame.max_x() - 8.0 {
@@ -1175,7 +1140,10 @@ impl SnowballFight {
                 let surf_contact = Self::surface_under_cursor(cursor, layers, ids, surfaces);
 
                 if let Some((bound_win, snow_y)) = surf_contact {
-                    if motion > 0.8 && motion < 90.0 {
+                    // In Halloween mode, only the lower base snowball is rolled; the top is a carved pumpkin.
+                    if self.is_halloween && !self.piled.is_empty() && self.rolling.is_none() {
+                        // Do not roll a second snow head in Halloween mode.
+                    } else if self.rolling.is_some() || (motion > 0.8 && motion < 90.0) {
                         if self.rolling.is_none() {
                             let stage = if self.piled.is_empty() { 0 } else { 1 };
                             let max_radius = match stage {
@@ -1199,7 +1167,7 @@ impl SnowballFight {
                             ball.position.x = cursor.x;
                             ball.position.y = snow_y + ball.radius * 0.75;
                             ball.bound_window = bound_win;
-                            ball.radius = (ball.radius + motion * 0.06).min(ball.max_radius);
+                            ball.radius = (ball.radius + motion.min(90.0) * 0.06).min(ball.max_radius);
                             ball.spin += (move_vec.x / ball.radius.max(1.0)) * 1.4;
 
                             // Emit tiny glistening snow crumbs
@@ -1218,6 +1186,31 @@ impl SnowballFight {
                             }
                         }
                     }
+                }
+            }
+        }
+
+        // Detach/burst piled snowballs whose window closed or minimized so they don't float in mid-air.
+        let mut p = self.piled.len();
+        while p > 0 {
+            p -= 1;
+            if let Some(win_id) = self.piled[p].bound_window
+                && surfaces.iter().all(|s| s.id != win_id)
+            {
+                let sphere = self.piled.swap_remove(p);
+                for k in 0..10 {
+                    let angle = (k as f32 / 10.0) * TAU;
+                    air.grains.push(Grain {
+                        position: sphere.position,
+                        velocity: V2::new(angle.cos() * 18.0, angle.sin() * 18.0),
+                        area: 0.6,
+                        size: 2.5,
+                        seed: (k as f32 * 0.17).fract(),
+                        kind: Mode::Snow,
+                        lump: 0.2,
+                        blown: true,
+                        bulk: false,
+                    });
                 }
             }
         }
@@ -1307,9 +1300,8 @@ impl SnowballFight {
 
         // Snowmen state update & Randomized Throwing!
         let num_snowmen = self.snowmen.len();
-        let peer_data: Vec<(V2, V2)> = self.snowmen.iter().map(|sm| {
-            (sm.base_position(surfaces, width, height), sm.center_position(surfaces, width, height))
-        }).collect();
+        let peer_data: Vec<(V2, V2)> =
+            self.snowmen.iter().map(|sm| (sm.base_position(surfaces, width, height), sm.center_position(surfaces, width, height))).collect();
 
         for sm_idx in 0..num_snowmen {
             let (target, should_throw) = {
@@ -1331,6 +1323,51 @@ impl SnowballFight {
                         let remaining = next_throw - dt;
                         snowman.arm_angle = 0.15 + snowman.breath * 0.08;
                         snowman.holding_ball = false;
+
+                        // Halloween pumpkin snowmen roam around here and there on their snowpile or window ledge.
+                        if self.is_halloween && snowman.drag_pos.is_none() && snowman.falling_vel.is_none() {
+                            snowman.roam_timer -= dt;
+                            if snowman.roam_timer <= 0.0 {
+                                let turn_seed = (clock * 13.3 + snowman.seed * 41.7 + sm_idx as f32 * 7.1).sin();
+                                if turn_seed > 0.15 {
+                                    snowman.roam_dir = -snowman.roam_dir;
+                                }
+                                snowman.roam_timer = 2.0 + turn_seed.abs() * 3.5;
+                            }
+                            let hop_wave = (clock * 6.5 + snowman.seed * 11.0).sin().abs();
+                            if hop_wave > 0.30 {
+                                let step_x = snowman.roam_dir * 32.0 * dt * hop_wave;
+                                snowman.facing = snowman.roam_dir;
+                                snowman.wobble = snowman.wobble.max(0.22 * hop_wave);
+                                if let Some((win_id, ref mut offset)) = snowman.bound_window {
+                                    if let Some(surf) = surfaces.iter().find(|s| s.id == win_id) {
+                                        let half_b = snowman.base_radius.min(surf.frame.width * 0.45);
+                                        let min_ox = half_b;
+                                        let max_ox = (surf.frame.width - half_b).max(min_ox);
+                                        offset.x += step_x;
+                                        if offset.x <= min_ox {
+                                            offset.x = min_ox;
+                                            snowman.roam_dir = 1.0;
+                                        } else if offset.x >= max_ox {
+                                            offset.x = max_ox;
+                                            snowman.roam_dir = -1.0;
+                                        }
+                                        snowman.position.x = surf.frame.x + offset.x;
+                                    }
+                                } else {
+                                    let margin_x = snowman.size * 0.68;
+                                    let max_x = (width - margin_x).max(margin_x);
+                                    snowman.position.x += step_x;
+                                    if snowman.position.x <= margin_x {
+                                        snowman.position.x = margin_x;
+                                        snowman.roam_dir = 1.0;
+                                    } else if snowman.position.x >= max_x {
+                                        snowman.position.x = max_x;
+                                        snowman.roam_dir = -1.0;
+                                    }
+                                }
+                            }
+                        }
 
                         let my_base = snowman.base_position(surfaces, width, height);
 
@@ -1575,7 +1612,7 @@ impl SnowballFight {
                             other_sm.action = SnowmanAction::Hit { timer: 1.2 };
                         } else if dist < 180.0 {
                             other_sm.wobble = (0.7 * impact).clamp(0.5, 1.5);
-                        } else {
+                        } else if matches!(other_sm.action, SnowmanAction::Idle { .. }) {
                             other_sm.action = SnowmanAction::Cheering { timer: 0.9 };
                         }
                     }
@@ -1625,13 +1662,7 @@ impl SnowballFight {
     }
 
     /// Writes sprites that sit in the snowpile (piled spheres and snowmen) so piles can draw over their bottoms.
-    pub fn write_grounded_sprites(
-        &self,
-        surfaces: &[WindowSurface],
-        screen_width: f32,
-        screen_height: f32,
-        buffer: &mut [Sprite],
-    ) -> usize {
+    pub fn write_grounded_sprites(&self, surfaces: &[WindowSurface], screen_width: f32, screen_height: f32, buffer: &mut [Sprite]) -> usize {
         if !self.enabled {
             return 0;
         }
@@ -1703,13 +1734,7 @@ impl SnowballFight {
     }
 
     /// Writes airborne/foreground sprites (rolling/held snowball, flying snowballs, and splats).
-    pub fn write_sprites(
-        &self,
-        surfaces: &[WindowSurface],
-        _screen_width: f32,
-        _screen_height: f32,
-        buffer: &mut [Sprite],
-    ) -> usize {
+    pub fn write_sprites(&self, surfaces: &[WindowSurface], _screen_width: f32, _screen_height: f32, buffer: &mut [Sprite]) -> usize {
         if !self.enabled {
             return 0;
         }

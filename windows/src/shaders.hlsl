@@ -48,25 +48,53 @@ float dynamicGlowAt(float2 worldPos) {
         float4 L = lights[k];
         if (L.w > 0.5) {
             float2 d = worldPos - L.xy;
-            float r = 250.0;
-            float ang = L.z;
-            float cs = cos(-ang);
-            float sn = sin(-ang);
-            float2 dr = float2(d.x * cs - d.y * sn, d.x * sn + d.y * cs);
-            float dy = -dr.y; // positive downward along lamp's swing axis
-            // Minimal bulb glow strictly underneath the hood (no surround glow above the lamp)
-            float bulb = exp(-dot(dr, dr) / (0.014 * r * r)) * 0.35 * smoothstep(-2.0, 10.0, dy);
-            // Crisp volumetric triangular light beam originating just inside the hood edges (~18px)
-            float cone = 0.0;
-            if (dy > 0.0) {
-                float dy_pos = dy;
-                float cone_w = 18.0 + dy_pos * 0.48;
-                float feather = 12.0 + dy_pos * 0.12;
-                float radial = smoothstep(cone_w + feather, max(cone_w - 5.0, 0.0), abs(dr.x));
-                float vert = exp(-dy_pos / (r * 2.6)) * smoothstep(0.0, 12.0, dy);
-                cone = radial * vert;
+            float kind = L.w;
+            if (kind < 1.5 || (kind > 3.5 && kind < 4.5)) {
+                // HangingLamp (1.0) or FloodLight (4.0): volumetric beam + soft atmospheric scatter
+                bool flood = kind > 3.5;
+                float r = flood ? 360.0 : 270.0;
+                float ang = L.z;
+                float cs = cos(-ang);
+                float sn = sin(-ang);
+                float2 dr = float2(d.x * cs - d.y * sn, d.x * sn + d.y * cs);
+                float dy = -dr.y;
+                float bulb = exp(-dot(dr, dr) / (0.018 * r * r)) * 0.45 * smoothstep(-4.0, 10.0, dy);
+                float cone = 0.0;
+                if (dy > -2.0) {
+                    float dy_pos = max(dy, 0.0);
+                    float spread = flood ? 0.74 : 0.50;
+                    float cone_w = (flood ? 24.0 : 18.0) + dy_pos * spread;
+                    float feather = (flood ? 22.0 : 16.0) + dy_pos * 0.16;
+                    float radial = smoothstep(cone_w + feather, max(cone_w - 6.0, 0.0), abs(dr.x));
+                    float vert = exp(-dy_pos / (r * (flood ? 3.4 : 2.8))) * smoothstep(-2.0, 12.0, dy);
+                    cone = radial * vert;
+                }
+                float mist = exp(-dot(dr, dr) / (0.14 * r * r)) * 0.20 * smoothstep(-10.0, 40.0, dy);
+                g += max(max(bulb, cone), mist);
+            } else if (kind < 2.5) {
+                // PointLight (2.0): rich multi-stage radial glow with velvety inverse-square tail
+                float r = 290.0;
+                float dist2 = dot(d, d);
+                float inner = exp(-dist2 / (0.022 * r * r)) * 0.65;
+                float mid = exp(-dist2 / (0.12 * r * r)) * 0.78;
+                float outer = exp(-dist2 / (0.42 * r * r)) * 0.34;
+                g += inner + mid + outer;
+            } else if (kind < 3.5) {
+                // StreetLamp (3.0): warm 360 upper halo + wide downward street pool
+                float r = 310.0;
+                float halo = exp(-dot(d, d) / (0.09 * r * r)) * 0.72;
+                float cone = 0.0;
+                float dy = -d.y;
+                if (dy > -12.0) {
+                    float dy_pos = max(dy + 12.0, 0.0);
+                    float cone_w = 28.0 + dy_pos * 0.56;
+                    float feather = 24.0 + dy_pos * 0.18;
+                    float radial = smoothstep(cone_w + feather, max(cone_w - 6.0, 0.0), abs(d.x));
+                    float vert = exp(-dy_pos / (r * 2.9)) * smoothstep(-12.0, 18.0, dy);
+                    cone = radial * vert * 0.98;
+                }
+                g += max(halo, cone);
             }
-            g += max(bulb, cone);
         }
     }
     return saturate(g * light_intensity);
@@ -1077,18 +1105,27 @@ float4 snowmanColor(SpriteOut i, float2 p) {
         float d_pine_l = length(p - tip_l) - R_base * 0.12;
         d_broom_straw = min(d_pine_r, d_pine_l);
     } else if (twigStyle >= 2.5) {
-        // Style 3: Peppermint Candy Cane in hand
+        // Style 3: Peppermint Candy Sticks in both hands
         float2 arm_base_r = C_base + float2(R_base * 0.80 * facing, R_base * 0.44);
         float cane_len = arm_len * 1.05;
-        float2 cane_dir = normalize(float2(facing * 0.40, 0.90));
-        float2 to_p = p - arm_base_r;
-        float ct = clamp(dot(to_p, cane_dir) / cane_len, 0.0, 1.0);
-        float d_stem = length(to_p - cane_dir * (ct * cane_len)) - R_base * 0.038;
-        // Hook curve at the top
-        float2 hook_c = arm_base_r + cane_dir * cane_len + float2(facing * R_base * 0.06, 0.0);
-        float d_hook = abs(length(p - hook_c) - R_base * 0.065) - R_base * 0.038;
-        d_hook = max(d_hook, hook_c.y - p.y);
-        d_arms = min(d_stem, d_hook);
+        float2 cane_dir_r = normalize(float2(facing * 0.40, 0.90));
+        float2 to_pr = p - arm_base_r;
+        float ct_r = clamp(dot(to_pr, cane_dir_r) / cane_len, 0.0, 1.0);
+        float d_stem_r = length(to_pr - cane_dir_r * (ct_r * cane_len)) - R_base * 0.038;
+        float2 hook_cr = arm_base_r + cane_dir_r * cane_len + float2(facing * R_base * 0.06, 0.0);
+        float d_hook_r = abs(length(p - hook_cr) - R_base * 0.065) - R_base * 0.038;
+        d_hook_r = max(d_hook_r, hook_cr.y - p.y);
+
+        float2 arm_base_l = C_base + float2(-R_base * 0.80 * facing, R_base * 0.44);
+        float2 cane_dir_l = normalize(float2(-facing * 0.40, 0.90));
+        float2 to_pl = p - arm_base_l;
+        float ct_l = clamp(dot(to_pl, cane_dir_l) / cane_len, 0.0, 1.0);
+        float d_stem_l = length(to_pl - cane_dir_l * (ct_l * cane_len)) - R_base * 0.038;
+        float2 hook_cl = arm_base_l + cane_dir_l * cane_len + float2(-facing * R_base * 0.06, 0.0);
+        float d_hook_l = abs(length(p - hook_cl) - R_base * 0.065) - R_base * 0.038;
+        d_hook_l = max(d_hook_l, hook_cl.y - p.y);
+
+        d_arms = min(min(d_stem_r, d_hook_r), min(d_stem_l, d_hook_l));
     } else if (twigStyle >= 1.5) {
         // Style 2: High celebratory waving arms
         float2 arm_base_r = C_base + float2(R_base * 0.80 * facing, R_base * 0.50);
@@ -1399,23 +1436,32 @@ float4 snowmanColor(SpriteOut i, float2 p) {
     }
     float a_smile = 1.0 - smoothstep(0.0, 0.002, d_smile);
 
-    // If pumpkin head in Halloween mode: Carved glowing eyes & jagged grin!
+    // If pumpkin head in Halloween mode: Scary slanted glowing eyes, carved nose & jagged fang grin!
     if (is_pumpkin_head) {
-        float eye_pw = R_head * 0.16;
-        float2 p_eyel = abs(p - eye_l);
-        float d_peyel = max(p_eyel.x * 0.866 + (p.y - eye_l.y) * 0.5, -(p.y - eye_l.y)) - eye_pw * 0.5;
-        float2 p_eyer = abs(p - eye_r_pos);
-        float d_peyer = max(p_eyer.x * 0.866 + (p.y - eye_r_pos.y) * 0.5, -(p.y - eye_r_pos.y)) - eye_pw * 0.5;
-        d_eyes = min(d_peyel, d_peyer);
+        // Angry inward-slanted triangular eyes
+        float2 el = p - eye_l;
+        float2 er = p - eye_r_pos;
+        float cs_e = cos(0.42);
+        float sn_e = sin(0.42);
+        float2 elr = float2(el.x * cs_e - el.y * sn_e, el.x * sn_e + el.y * cs_e);
+        float2 err = float2(er.x * cs_e + er.y * sn_e, -er.x * sn_e + er.y * cs_e);
+        float eye_pw = R_head * 0.22;
+        float d_peyel = max(abs(elr.x) * 0.88 + elr.y * 0.48, -elr.y - R_head * 0.03) - eye_pw * 0.48;
+        float d_peyer = max(abs(err.x) * 0.88 + err.y * 0.48, -err.y - R_head * 0.03) - eye_pw * 0.48;
+        // Carved triangular nose
+        float2 pn = p - (C_head + float2(facing * R_head * 0.09, -R_head * 0.02));
+        float d_pnose = max(abs(pn.x) * 0.90 + pn.y * 0.45, -pn.y - R_head * 0.02) - R_head * 0.075;
+        d_eyes = min(min(d_peyel, d_peyer), d_pnose);
         a_eyes = 1.0 - smoothstep(0.0, 0.003, d_eyes);
 
-        float d_pgrin = 1.0;
-        for (int tooth = -3; tooth <= 3; tooth++) {
-            float tt = float(tooth) / 3.0;
-            float tx = tt * (R_head * 0.38) + facing * (R_head * 0.09);
-            float ty = -R_head * 0.32 + (tt * tt) * (R_head * 0.12) + ((tooth % 2 != 0) ? (R_head * 0.06) : 0.0);
-            d_pgrin = min(d_pgrin, length(p - (C_head + float2(tx, ty))) - R_head * 0.055);
-        }
+        // Wide jagged jack-o'-lantern fang grin
+        float2 pm = p - (C_head + float2(facing * R_head * 0.09, -R_head * 0.30));
+        float mw = R_head * 0.46;
+        float mx_t = clamp(pm.x / mw, -1.0, 1.0);
+        float curve_y = (mx_t * mx_t) * R_head * 0.16;
+        float fang_top = curve_y + R_head * 0.09 - abs(frac(pm.x / (R_head * 0.16) + 0.5) - 0.5) * R_head * 0.18;
+        float fang_bot = curve_y - R_head * 0.11 + abs(frac(pm.x / (R_head * 0.16)) - 0.5) * R_head * 0.16;
+        float d_pgrin = max(abs(pm.x) - mw, max(fang_bot - pm.y, pm.y - fang_top));
         d_smile = d_pgrin;
         a_smile = 1.0 - smoothstep(0.0, 0.003, d_smile);
         a_nose = 0.0;
@@ -1440,32 +1486,31 @@ float4 snowmanColor(SpriteOut i, float2 p) {
     float w_h = smoothstep(-0.025, 0.025, d_base - d_head);
     float3 N = normalize(lerp(N_b, N_h, w_h));
 
-    // Snow surface roughness: irregular, tightly packed crystals instead of regular sine ripples.
-    float2 grain_uv = p * 48.0 + float2(seed * 7.3, i.spin * 0.4);
-    float grain = snowGrain(grain_uv);
-    float fine_grain = snowGrain(grain_uv * 3.1 + 9.2);
-    float snow_rough = (grain - 0.5) * 0.085;
-    float3 N_tex = normalize(N + float3(snow_rough, snow_rough, 0.0));
-
-    // Matte Lighting matching snowpile surface & shadow palette (no glossy shine!)
+    // Matte snow shading matching pileFragment texture & palette
     float3 sun_dir = normalize(float3(-0.45, 0.65, 0.60));
-    float diff = saturate(dot(N_tex, sun_dir) * 0.38 + 0.62);
+    float diff = saturate(dot(N, sun_dir) * 0.38 + 0.62);
 
     // Soft neck ambient occlusion where the two snowballs are mixed
-    float neck_ao = 0.90 + 0.10 * abs(w_h * 2.0 - 1.0);
+    float neck_ao = 0.92 + 0.08 * abs(w_h * 2.0 - 1.0);
 
-    // Snow body color (exact matte snowpile palette & subtle pixel grain)
+    // Exact snowpile palette, top rim highlight, pixel grain & crystal twinkle
     float3 shadow_snow = lerp(float3(0.72, 0.78, 0.88), shadowTint.rgb, shadowTint.a);
     float3 lit_snow = lerp(float3(0.925, 0.94, 0.965), min(shadowTint.rgb * 1.18, float3(1.0, 1.0, 1.0)), shadowTint.a * 0.2);
     float3 col_snow = lerp(shadow_snow, lit_snow, diff) * neck_ao;
+    col_snow = lerp(col_snow, float3(0.975, 0.982, 0.995), saturate(N.y * 0.55) * 0.45);
     col_snow += (hash(floor(i.position.xy)) - 0.5) * 0.02;
+    float twinkle_seed = hash(floor(i.position.xy * 0.5) + 31.7);
+    if (twinkle_seed > 0.992) {
+        float twinkle = pow(saturate(sin(time * (0.6 + twinkle_seed * 1.8) + twinkle_seed * 90.0)), 28.0);
+        col_snow = lerp(col_snow, float3(1.0, 1.0, 1.0), twinkle * 0.65);
+    }
     // Softly blend base into snowpile top highlight
     float base_blend = smoothstep(flat_bottom, flat_bottom + R_base * 0.35, p.y);
     col_snow = lerp(lit_snow, col_snow, base_blend);
 
     if (is_pumpkin_head) {
-        float rib = sin(p_h.x * 24.0 / max(R_head, 0.01)) * 0.04;
-        float3 col_pumpkin = float3(0.96, 0.44, 0.04) * (0.85 + 0.15 * diff + rib);
+        float rib = sin(p_h.x * 26.0 / max(R_head, 0.01)) * 0.075;
+        float3 col_pumpkin = float3(0.86, 0.34, 0.03) * (0.76 + 0.24 * diff + rib);
         col_snow = lerp(col_snow, col_pumpkin, w_h);
     }
 
@@ -1473,7 +1518,8 @@ float4 snowmanColor(SpriteOut i, float2 p) {
     float3 coal_col = float3(0.10, 0.10, 0.12);
     float3 eye_col = lerp(coal_col, float3(1.0, 1.0, 1.0), a_glint);
     if (is_pumpkin_head) {
-        float3 candle_glow = float3(1.0, 0.82, 0.22) * (1.1 + 0.15 * sin(p.x * 30.0 + i.spin * 10.0));
+        float flicker = 0.95 + 0.18 * sin(time * 9.0 + i.position.x) + 0.08 * sin(time * 21.0);
+        float3 candle_glow = float3(1.0, 0.72, 0.12) * 1.25 * flicker;
         eye_col = candle_glow;
         coal_col = candle_glow;
     }
@@ -1541,71 +1587,179 @@ float4 snowmanColor(SpriteOut i, float2 p) {
     return body_layer + arm_layer * (1.0 - body_layer.a);
 }
 
-// Hanging Metallic Chain extending from top of window down to lamp (ghost[0] = -15.0)
-// ghost.y = chain_height in pixels, ghost.z = swing angle
+// Hanging Flexible String/Chain extending along a 2D quadratic Bezier curve from P0=(0,0) via P1=(ghost.zw) to P2=(pose.xy)
+// ghost.y = chain rest length in pixels (quad size = chain_h * 2.2 centered at P0)
 float4 chainColor(SpriteOut i, float2 p) {
     float h = max(i.ghost.y, 1.0);
-    float ang = i.ghost.z;
-    float2 pivot = float2(0.0, 0.5);
-    float2 dp = p - pivot;
-    float cs = cos(-ang);
-    float sn = sin(-ang);
-    float2 rp = pivot + float2(dp.x * cs - dp.y * sn, dp.x * sn + dp.y * cs);
-    float px_x = rp.x * h;
-    if (abs(px_x) > 5.0) discard;
-    float py = (rp.y + 0.5) * h;
-    if (py < 0.0 || py > h) discard;
-    float link_t = frac(py / 12.0) - 0.5;
-    float link_idx = floor(py / 12.0);
-    float link_w = (fmod(link_idx, 2.0) < 0.5) ? 3.2 : 1.7;
-    float d_link = abs(length(float2(px_x / link_w, link_t * 2.1)) - 0.68) - 0.28;
-    float a = 1.0 - smoothstep(-0.28, 0.28, d_link);
+    float2 pos = p * (h * 2.2);
+    float2 P1 = i.ghost.zw;
+    float2 P2 = i.pose.xy;
+
+    float min_d = 1e6;
+    float best_perp = 0.0;
+    float best_arc = 0.0;
+    float cum_arc = 0.0;
+    float2 prev = float2(0.0, 0.0);
+
+    const int SEGS = 14;
+    [unroll]
+    for (int s = 1; s <= SEGS; s++) {
+        float t = float(s) / float(SEGS);
+        float u = 1.0 - t;
+        float2 cur = 2.0 * u * t * P1 + (t * t) * P2;
+        float2 seg = cur - prev;
+        float seg_len = max(length(seg), 0.001);
+        float proj = saturate(dot(pos - prev, seg) / (seg_len * seg_len));
+        float2 closest = prev + seg * proj;
+        float2 diff = pos - closest;
+        float d = length(diff);
+        if (d < min_d) {
+            min_d = d;
+            float2 n = float2(-seg.y, seg.x) / seg_len;
+            best_perp = dot(diff, n);
+            best_arc = cum_arc + proj * seg_len;
+        }
+        cum_arc += seg_len;
+        prev = cur;
+    }
+
+    if (min_d > 5.5) discard;
+
+    float link_step = 9.5;
+    float link_t = frac(best_arc / link_step) - 0.5;
+    float link_idx = floor(best_arc / link_step);
+    float is_front = (fmod(link_idx, 2.0) < 0.5) ? 1.0 : 0.0;
+    float link_w = is_front > 0.5 ? 3.0 : 1.45;
+    float d_link = abs(length(float2(best_perp / link_w, link_t * 2.0)) - 0.68) - 0.26;
+    float a = 1.0 - smoothstep(-0.26, 0.26, d_link);
     if (a < 0.02) discard;
-    float3 col = float3(0.32, 0.32, 0.36) * (0.85 + 0.30 * (0.5 - link_t));
-    if (dynamic_lighting > 0.5) col *= 0.68;
+
+    float rim = 0.72 + 0.45 * (0.5 - link_t) + 0.20 * (1.0 - abs(best_perp) / max(link_w, 0.5));
+    float3 col = float3(0.36, 0.37, 0.42) * rim;
+    if (dynamic_lighting > 0.5) col *= 0.72;
     return float4(col * a, a);
 }
 
-// Placed Dynamic Hanging Spotlight Lamp Shader (ghost[0] = -14.0)
+// Street Stand Lamp Pole extending from ground up to lantern head (ghost[0] = -16.0)
+// ghost.y = pole_height in pixels, ghost.z = display_height in pixels
+float4 streetPoleColor(SpriteOut i, float2 p) {
+    float h = max(i.ghost.y, 1.0);
+    float disp_h = max(i.ghost.z, 400.0);
+    float scale = clamp(disp_h / 900.0, 0.75, 1.45);
+    float px_x = p.x * h;
+    float py = (p.y + 0.5) * h; // 0 at bottom (ground), h at top (lantern head)
+    if (py < 0.0 || py > h) discard;
+
+    // Tapered wrought-iron pole: wider ornate base pedestal, slender shaft, top collar
+    float base_t = 1.0 - saturate(py / (36.0 * scale));
+    float collar_t = smoothstep(h - 22.0 * scale, h - 6.0 * scale, py);
+    float half_w = lerp(3.4, 5.2, 1.0 - py / h) * scale;
+    half_w += base_t * base_t * 10.0 * scale;
+    half_w += collar_t * 4.5 * scale;
+    // Decorative mid-ring
+    float mid_ring = exp(-pow((py - h * 0.32) / (4.0 * scale), 2.0)) * 2.5 * scale;
+    half_w += mid_ring;
+
+    float d = abs(px_x) - half_w;
+    float a = 1.0 - smoothstep(-1.0, 1.0, d);
+    if (a < 0.02) discard;
+    float shade = 0.72 + 0.38 * (1.0 - abs(px_x) / max(half_w, 0.5));
+    float3 col = float3(0.14, 0.14, 0.17) * shade;
+    // Subtle warm top highlight from the lantern above
+    col += light_color.rgb * collar_t * 0.22 * light_intensity;
+    return float4(col * a, a);
+}
+
+// Placed Dynamic Light Fixtures (ghost[0] = -14.0)
+// ghost.w: 0 = HangingLamp, 1 = PointLight, 2 = StreetLamp head, 3 = FloodLight
 float4 lightOrbColor(SpriteOut i, float2 p) {
     float t = i.ghost.y;
     float ang = i.ghost.z;
-    float2 pivot = float2(0.0, 0.16);
-    float2 dp = p - pivot;
+    float kind = i.ghost.w;
+    float aa = 0.012;
+    float3 lc = light_color.rgb;
+    float pulse = 0.94 + 0.06 * sin(t * 3.5);
+
+    // 1. PointLight: upgraded radiant orb with crisp incandescent core, inner corona, & soft bloom
+    if (kind > 0.5 && kind < 1.5) {
+        float r = length(p);
+        float core = 1.0 - smoothstep(0.028, 0.062, r);
+        float corona = exp(-r * r * 55.0) * 0.92 * (0.96 + 0.04 * sin(t * 4.2));
+        float halo = exp(-r * r * 9.5) * 0.78 * pulse;
+        float glint = exp(-abs(p.x) * 42.0) * exp(-abs(p.y) * 10.0) + exp(-abs(p.y) * 42.0) * exp(-abs(p.x) * 10.0);
+        float a = saturate(max(core, max(corona, halo + glint * 0.18)));
+        if (a < 0.004) discard;
+        float3 col = lc * (halo + glint * 0.25) * light_intensity;
+        col = lerp(col, lerp(lc, float3(1.0, 0.98, 0.95), 0.55), corona * 0.85);
+        col = lerp(col, float3(1.0, 1.0, 1.0), core);
+        return float4(col * a, a);
+    }
+
+    // 2. StreetLamp head: Victorian wrought-iron lantern atop pole
+    if (kind > 1.5 && kind < 2.5) {
+        float2 lp = p;
+        float glass_t = saturate((lp.y + 0.06) / 0.16);
+        float glass_w = lerp(0.075, 0.115, glass_t);
+        float d_glass = max(abs(lp.x) - glass_w, max(-0.06 - lp.y, lp.y - 0.10));
+        float a_glass = 1.0 - smoothstep(-aa, aa, d_glass);
+
+        float cap_t = saturate((lp.y - 0.10) / 0.10);
+        float cap_w = lerp(0.15, 0.02, cap_t);
+        float d_cap = max(abs(lp.x) - cap_w, max(0.10 - lp.y, lp.y - 0.20));
+        float a_cap = 1.0 - smoothstep(-aa, aa, d_cap);
+
+        float d_base = max(abs(lp.x) - 0.085, max(-0.09 - lp.y, lp.y + 0.06));
+        float a_base = 1.0 - smoothstep(-aa, aa, d_base);
+        float a_bars = (1.0 - smoothstep(-0.008, 0.008, abs(abs(lp.x) - glass_w * 0.92) - 0.008)) * a_glass;
+        float a_frame = saturate(max(max(a_cap, a_base), a_bars));
+
+        float2 bp = lp - float2(0.0, 0.02);
+        float br = length(bp);
+        float bulb = 1.0 - smoothstep(0.04, 0.085, br);
+        float halo = exp(-br * br * 11.0) * 0.78 * pulse;
+
+        float a = saturate(max(max(a_frame, a_glass * 0.75), max(bulb, halo)));
+        if (a < 0.004) discard;
+        float3 col = lc * halo * light_intensity;
+        col = lerp(col, lerp(lc, float3(1.0, 1.0, 0.95), 0.45), a_glass * 0.8);
+        col = lerp(col, lerp(lc, float3(1.0, 1.0, 1.0), 0.80), bulb);
+        col = lerp(col, float3(0.13, 0.13, 0.16), a_frame);
+        return float4(col * a, a);
+    }
+
+    // 0. HangingLamp & 3. FloodLight: Pivot at exact connector ring (0, 0) so chain and ring never detach!
+    bool flood = kind > 2.5;
     float cs = cos(-ang);
     float sn = sin(-ang);
-    p = pivot + float2(dp.x * cs - dp.y * sn, dp.x * sn + dp.y * cs);
-    float aa = 0.012;
+    p = float2(p.x * cs - p.y * sn, p.x * sn + p.y * cs);
 
-    // Smooth rounded connector ring at top of hood
-    float d_ring = length(p - float2(0.0, 0.16)) - 0.032;
+    // Connector ring at (0, 0) matching chain end
+    float d_ring = length(p) - 0.032;
     float a_ring = 1.0 - smoothstep(-aa, aa, d_ring);
 
-    // Smooth curved bell/dome lamp hood (p.y from -0.02 to +0.15)
-    float hood_t = saturate((p.y + 0.02) / 0.17);
-    float hood_w = lerp(0.25, 0.055, pow(hood_t, 1.35));
+    // Smooth curved bell/dome lamp hood below the ring (p.y from -0.18 to -0.01)
+    float hood_t = saturate((p.y + 0.18) / 0.17);
+    float max_w = flood ? 0.34 : 0.25;
+    float hood_w = lerp(max_w, 0.055, pow(hood_t, 1.35));
     float d_hood_x = abs(p.x) - hood_w;
-    float d_hood_y = max(-0.02 - p.y, p.y - 0.15);
+    float d_hood_y = max(-0.18 - p.y, p.y + 0.01);
     float d_hood = max(d_hood_x, d_hood_y);
     float a_hood = 1.0 - smoothstep(-aa, aa, d_hood);
 
-    // Warm glowing bulb & soft radial bloom beneath the hood
-    float2 bp = p - float2(0.0, -0.035);
+    // Warm glowing bulb & soft radial bloom at p = (0.0, -0.196) (~22px below ring)
+    float2 bp = p - float2(0.0, -0.196);
     float br = length(bp);
-    float pulse = 0.94 + 0.06 * sin(t * 3.5);
-    float bulb = (1.0 - smoothstep(0.05, 0.11, br)) * smoothstep(0.01, -0.02, p.y);
+    float bulb = (1.0 - smoothstep(0.05, 0.11, br)) * smoothstep(-0.15, -0.18, p.y);
     float halo = exp(-br * br * 12.0) * 0.72 * pulse;
 
     float a = saturate(max(max(a_hood, a_ring), max(bulb, halo)));
     if (a < 0.004) discard;
 
-    // Smooth shaded hood with subtle metallic gradient & warm underside rim
     float hood_shade = 0.78 + 0.35 * (1.0 - abs(p.x) / max(hood_w, 0.01));
     float3 hood_col = float3(0.16, 0.16, 0.19) * hood_shade;
-    float rim_warm = smoothstep(0.015, -0.02, p.y) * 0.35;
+    float rim_warm = smoothstep(-0.145, -0.18, p.y) * 0.35;
     hood_col += float3(1.0, 0.78, 0.42) * rim_warm;
 
-    float3 lc = light_color.rgb;
     float3 col = lc * halo * light_intensity;
     col = lerp(col, lerp(lc, float3(1.0, 1.0, 1.0), 0.72), bulb);
     col = lerp(col, float3(0.32, 0.32, 0.36), a_ring);
@@ -1649,37 +1803,31 @@ float4 splatColor(SpriteOut i, float2 p) {
     return float4(snow * a, a);
 }
 
-// Crisply defined 3D granular snowball shader
+// Crisply defined matte snowball shader matching snowpile texture
 float4 snowballColor(SpriteOut i, float2 p) {
-    float spin = i.ghost.y;
-
     float r = length(p);
     float d_ball = r - 0.48;
-    // Crisp boundary with sub-pixel antialiasing
     float a = 1.0 - smoothstep(0.0, 0.004, d_ball);
     if (a < 0.003) discard;
 
-    // Granular micro-surface texture: irregular crystals that turn with the rolling ball.
-    float cs = cos(spin);
-    float sn = sin(spin);
-    float2 rot_p = float2(p.x * cs - p.y * sn, p.x * sn + p.y * cs);
-    float2 grain_uv = rot_p * 52.0 + float2(spin * 0.6, 0.0);
-    float grain = snowGrain(grain_uv);
-    float fine_grain = snowGrain(grain_uv * 3.3 + 11.4);
-    float bump = (grain - 0.5) * 0.16;
-
     // Volumetric 3D sphere normal
     float z_val = sqrt(max(0.01, 1.0 - dot(p / 0.48, p / 0.48)));
-    float3 N = normalize(float3(p.x / 0.48 + bump * rot_p.x * 1.8, p.y / 0.48 + bump * rot_p.y * 1.8, z_val));
+    float3 N = normalize(float3(p.x / 0.48, p.y / 0.48, z_val));
 
-    // Matte snow shading matching snowpile texture (no glossy rim or sparkle glints)
+    // Exact snowpile palette, top rim highlight, pixel grain & crystal twinkle
     float3 sun_dir = normalize(float3(-0.4, 0.65, 0.6));
     float diff = saturate(dot(N, sun_dir) * 0.38 + 0.62);
 
     float3 shadow_tint = lerp(float3(0.72, 0.78, 0.88), shadowTint.rgb, shadowTint.a);
     float3 lit_tint = lerp(float3(0.925, 0.94, 0.965), min(shadowTint.rgb * 1.18, float3(1.0, 1.0, 1.0)), shadowTint.a * 0.2);
     float3 snow = lerp(shadow_tint, lit_tint, diff);
+    snow = lerp(snow, float3(0.975, 0.982, 0.995), saturate(N.y * 0.55) * 0.45);
     snow += (hash(floor(i.position.xy)) - 0.5) * 0.02;
+    float twinkle_seed = hash(floor(i.position.xy * 0.5) + 31.7);
+    if (twinkle_seed > 0.992) {
+        float twinkle = pow(saturate(sin(time * (0.6 + twinkle_seed * 1.8) + twinkle_seed * 90.0)), 28.0);
+        snow = lerp(snow, float3(1.0, 1.0, 1.0), twinkle * 0.65);
+    }
     float3 scene_light = lerp(float3(1.0, 1.0, 1.0), light.rgb, 0.92);
     snow *= scene_light;
     snow = lerp(snow, candle, i.warm * 0.45);
@@ -1705,6 +1853,9 @@ float4 spriteFragment(SpriteOut i) : SV_Target {
     }
     [branch] if (i.ghost.x <= -14.5 && i.ghost.x >= -15.5) {
         return chainColor(i, p);
+    }
+    [branch] if (i.ghost.x <= -15.5 && i.ghost.x >= -16.5) {
+        return streetPoleColor(i, p);
     }
 
     float4 out_col = float4(0.0, 0.0, 0.0, 0.0);
@@ -1961,10 +2112,12 @@ NightOut nightVertex(uint vid : SV_VertexID) {
 
 float4 nightFragment(NightOut i) : SV_Target {
     float g = dynamicGlowAt(i.world);
-    float dark_a = 0.70 * (1.0 - saturate(g * 0.92));
-    float3 warm_glow = light_color.rgb * (g * 0.26);
-    float3 dark_col = float3(0.03, 0.025, 0.02) * dark_a;
-    float a = saturate(dark_a + g * 0.24);
+    float smooth_g = smoothstep(0.0, 1.0, g);
+    float dark_a = 0.72 * (1.0 - saturate(smooth_g * 0.94));
+    float3 core_tint = lerp(light_color.rgb, float3(1.0, 0.98, 0.94), smoothstep(0.45, 1.0, g) * 0.35);
+    float3 warm_glow = core_tint * (g * 0.30 + smooth_g * 0.08);
+    float3 dark_col = float3(0.025, 0.022, 0.02) * dark_a;
+    float a = saturate(dark_a + g * 0.28);
     return float4(dark_col + warm_glow, a);
 }
 

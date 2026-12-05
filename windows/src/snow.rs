@@ -1,5 +1,4 @@
 use std::collections::{HashMap, HashSet};
-use std::sync::Mutex;
 use std::sync::mpsc::Receiver;
 
 use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, RECT, WPARAM};
@@ -10,10 +9,9 @@ use windows::Win32::System::Threading::{
     WaitForMultipleObjects,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateCursor, DispatchMessageW, MB_ICONERROR, MB_OK, MSG, MWMO_INPUTAVAILABLE, MessageBoxW,
-    MsgWaitForMultipleObjectsEx, OCR_HAND, OCR_IBEAM, OCR_NORMAL, PM_REMOVE, PeekMessageW, PostMessageW,
-    QS_ALLINPUT, SPI_SETCURSORS, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetSystemCursor, SystemParametersInfoW,
-    TranslateMessage, WM_CLOSE,
+    CreateCursor, DispatchMessageW, MB_ICONERROR, MB_OK, MSG, MWMO_INPUTAVAILABLE, MessageBoxW, MsgWaitForMultipleObjectsEx, OCR_HAND, OCR_IBEAM,
+    OCR_NORMAL, PM_REMOVE, PeekMessageW, PostMessageW, QS_ALLINPUT, SPI_SETCURSORS, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetSystemCursor,
+    SystemParametersInfoW, TranslateMessage, WM_CLOSE,
 };
 use windows::core::{HSTRING, PCWSTR, Result, w};
 
@@ -37,12 +35,6 @@ pub struct Piece {
     pub y: f32,
     pub velocity: V2,
     pub color: [f32; 3],
-}
-
-static RUNNING_TASKS: Mutex<Vec<String>> = Mutex::new(Vec::new());
-
-pub fn running_tasks() -> Vec<String> {
-    RUNNING_TASKS.lock().map_or_else(|_| Vec::new(), |g| g.clone())
 }
 
 pub enum Command {
@@ -80,14 +72,14 @@ pub enum Command {
     FallSpeed(f32),
     SwirlStrength(f32),
     SwirlRadius(f32),
+    PileDrag(f32),
     MinecraftSnow(bool),
     DynamicLighting(bool),
     PlaceLights(bool),
+    LightKind(u32),
     ClearLights,
     LightColor(u32, u32),
     LightIntensity(f32),
-    SnowOnOverlays(bool),
-    ExcludedTasks(Vec<String>),
     /// Other kinds fall, once a gust has blown what is there away; when calm, for less motion, it melts where it
     /// lies instead. A kind only joining what falls starts at once.
     SwitchMode {
@@ -106,9 +98,9 @@ pub struct Links {
 pub fn run(commands: Receiver<Command>, links: Links, settings: Settings) {
     if let Err(error) = run_loop(&commands, &links, settings) {
         log!("stopped: {error}");
-        let text = HSTRING::from(format!("Snowmate couldn't start drawing snow.\n\n{error}"));
+        let text = HSTRING::from(format!("Niphetos couldn't start drawing snow.\n\n{error}"));
         unsafe {
-            MessageBoxW(None, &text, w!("Snowmate"), MB_OK | MB_ICONERROR);
+            MessageBoxW(None, &text, w!("Niphetos"), MB_OK | MB_ICONERROR);
             let _ = PostMessageW(Some(HWND(links.controller as _)), WM_CLOSE, WPARAM(0), LPARAM(0));
         }
     }
@@ -151,8 +143,6 @@ fn run_loop(commands: &Receiver<Command>, links: &Links, mut settings: Settings)
     let mut desktop_logged = String::new();
     let mut stats = Stats::new(started);
     let mut tracker = Tracker::new();
-    tracker.excluded = settings.excluded_tasks.clone();
-    tracker.include_overlays = settings.snow_on_overlays;
     let mut cursor_hider = CursorHider::default();
     // The display each window's snow lies on, as of the last window list.
     let mut owners = HashMap::new();
@@ -259,13 +249,9 @@ fn run_loop(commands: &Receiver<Command>, links: &Links, mut settings: Settings)
                 }
                 Command::Halloween(choice) => {
                     settings.halloween = choice;
-                    let shows = halloween::shows(&settings);
                     let is_snow = settings.picked.modes().contains(&Mode::Snow);
                     screens.iter_mut().for_each(|screen| {
-                        screen.simulation.snowman.enabled = settings.snowman && is_snow && !shows;
-                        if shows {
-                            screen.simulation.snowman.clear();
-                        }
+                        screen.simulation.snowman.enabled = settings.snowman && is_snow;
                     });
                     chores_at = 0;
                     light_at = 0;
@@ -275,8 +261,7 @@ fn run_loop(commands: &Receiver<Command>, links: &Links, mut settings: Settings)
                 }
                 Command::Snowman(on) => {
                     settings.snowman = on;
-                    let shows = halloween::shows(&settings);
-                    screens.iter_mut().for_each(|screen| screen.simulation.snowman.enabled = on && !shows);
+                    screens.iter_mut().for_each(|screen| screen.simulation.snowman.enabled = on);
                 }
                 Command::SnowballFight(on) => {
                     settings.snowball_fight = on;
@@ -321,6 +306,15 @@ fn run_loop(commands: &Receiver<Command>, links: &Links, mut settings: Settings)
                     settings.place_lights = on;
                     screens.iter_mut().for_each(|screen| screen.simulation.place_lights = on);
                 }
+                Command::LightKind(kind_id) => {
+                    settings.light_kind = kind_id;
+                    let kind = snowmate_core::simulation::LightKind::from_u32(kind_id);
+                    screens.iter_mut().for_each(|screen| screen.simulation.light_kind = kind);
+                }
+                Command::PileDrag(val) => {
+                    settings.pile_drag = val;
+                    screens.iter_mut().for_each(|screen| screen.simulation.pile_drag = val);
+                }
                 Command::ClearLights => {
                     screens.iter_mut().for_each(|screen| {
                         screen.simulation.clear_lights();
@@ -342,23 +336,6 @@ fn run_loop(commands: &Receiver<Command>, links: &Links, mut settings: Settings)
                         screen.simulation.light_intensity = val;
                         screen.wake(Clock::now());
                     });
-                }
-                Command::SnowOnOverlays(on) => {
-                    settings.snow_on_overlays = on;
-                    tracker.include_overlays = on;
-                    let accumulates = settings.accumulates();
-                    screens.iter_mut().for_each(|screen| {
-                        screen.simulation.snow_on_overlays = on;
-                        screen.simulation.accumulates = accumulates;
-                        screen.wake(Clock::now());
-                    });
-                    tracker.refresh(&clock, Clock::now());
-                }
-                Command::ExcludedTasks(tasks) => {
-                    settings.excluded_tasks = tasks.clone();
-                    tracker.excluded = tasks;
-                    tracker.refresh(&clock, Clock::now());
-                    screens.iter_mut().for_each(|screen| screen.wake(Clock::now()));
                 }
                 Command::SwitchMode { picked, calm } => {
                     settings.picked = picked;
@@ -492,9 +469,6 @@ fn run_loop(commands: &Receiver<Command>, links: &Links, mut settings: Settings)
             }
             tracker.set_displays(screens.iter().map(|screen| (screen.monitor.name.as_str(), screen.monitor.rect, screen.monitor.bounds)));
             if screens.iter().any(|screen| screen.next_due <= now + clock.tolerance()) && tracker.refresh(&clock, now) {
-                if let Ok(mut guard) = RUNNING_TASKS.lock() {
-                    *guard = tracker.tasks.clone();
-                }
                 if tracker.animating() {
                     screens.iter_mut().for_each(|screen| screen.wake(now));
                 }
@@ -503,7 +477,7 @@ fn run_loop(commands: &Receiver<Command>, links: &Links, mut settings: Settings)
                 }
             }
             // Behind the windows the snow still settles on them: what lies on a window's top edge is above it, in plain view.
-            let windows = (settings.snow_on_windows || settings.snow_on_overlays).then_some(&tracker);
+            let windows = settings.snow_on_windows.then_some(&tracker);
             lend(&mut screens, windows, now + clock.tolerance());
             let time = (clock.seconds(now - started) % 1000.0) as f32;
             let lending: Vec<bool> = (0..screens.len())
@@ -865,8 +839,7 @@ fn new_simulation(monitor: &Monitor, settings: &Settings) -> SnowSimulation {
     simulation.set_halloween(halloween::shows(settings));
     simulation.set_modes(&settings.picked.modes());
     let is_snow = settings.picked.modes().contains(&Mode::Snow);
-    let shows_halloween = halloween::shows(settings);
-    simulation.snowman.enabled = settings.snowman && is_snow && !shows_halloween;
+    simulation.snowman.enabled = settings.snowman && is_snow;
     simulation.snowman.minigame = (settings.snowball_fight || settings.minigame) && is_snow;
     simulation.temperature = settings.temperature;
     simulation.wind = settings.wind;
@@ -874,12 +847,13 @@ fn new_simulation(monitor: &Monitor, settings: &Settings) -> SnowSimulation {
     simulation.set_fall_speed(settings.fall_speed);
     simulation.swirl_strength = settings.swirl_strength;
     simulation.swirl_radius = settings.swirl_radius;
+    simulation.pile_drag = settings.pile_drag;
     simulation.minecraft_snow = settings.minecraft_snow;
     simulation.dynamic_lighting = settings.dynamic_lighting;
     simulation.place_lights = settings.place_lights;
+    simulation.light_kind = snowmate_core::simulation::LightKind::from_u32(settings.light_kind);
     simulation.light_color = light_color_rgb(settings.light_color, settings.custom_light_color);
     simulation.light_intensity = settings.light_intensity;
-    simulation.snow_on_overlays = settings.snow_on_overlays;
     simulation
 }
 
@@ -890,11 +864,7 @@ fn light_color_rgb(idx: u32, custom_rgb: u32) -> [f32; 3] {
         3 => [1.00, 0.58, 0.74], // Rose
         4 => [0.55, 0.82, 1.00], // Ice Blue
         5 => [0.45, 0.95, 0.62], // Emerald
-        6 => [
-            ((custom_rgb >> 16) & 0xFF) as f32 / 255.0,
-            ((custom_rgb >> 8) & 0xFF) as f32 / 255.0,
-            (custom_rgb & 0xFF) as f32 / 255.0,
-        ],
+        6 => [((custom_rgb >> 16) & 0xFF) as f32 / 255.0, ((custom_rgb >> 8) & 0xFF) as f32 / 255.0, (custom_rgb & 0xFF) as f32 / 255.0],
         _ => [1.00, 0.78, 0.40], // Warm Gold
     }
 }

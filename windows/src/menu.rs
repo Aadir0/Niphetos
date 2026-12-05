@@ -46,7 +46,7 @@ use windows_numerics::{Matrix3x2, Vector2};
 use crate::log;
 use crate::tracker;
 
-const CLASS: PCWSTR = w!("SnowmateMenu");
+const CLASS: PCWSTR = w!("NiphetosMenu");
 const TIMER_SUBMENU: usize = 1;
 /// Looks for the pointer leaving the menu, which sends no messages once it is over other windows.
 const TIMER_POINTER: usize = 2;
@@ -159,7 +159,6 @@ pub struct Tile {
 pub enum Icon {
     Ground,
     Windows,
-    Overlays,
 }
 
 impl Entry {
@@ -1323,24 +1322,6 @@ impl Menu {
                     brush.SetOpacity(opacity);
                     target.DrawGeometry(&mound, brush, stroke, None);
                     target.DrawLine(Vector2 { X: x - half, Y: base }, Vector2 { X: x + half, Y: base }, brush, stroke, None);
-                }
-                Icon::Overlays => {
-                    // Dotted square icon for menus, Start menu, popups & notifications
-                    let left = x - half;
-                    let top = y + 2.0;
-                    let size = ICON;
-                    let dot = 2.0;
-                    for k in 0..5 {
-                        let t = k as f32 / 4.0;
-                        let px = left + t * (size - dot);
-                        let py = top + t * (size - dot);
-                        target.FillRectangle(&D2D_RECT_F { left: px, top, right: px + dot, bottom: top + dot }, brush);
-                        target.FillRectangle(&D2D_RECT_F { left: px, top: top + size - dot, right: px + dot, bottom: top + size }, brush);
-                        if k > 0 && k < 4 {
-                            target.FillRectangle(&D2D_RECT_F { left, top: py, right: left + dot, bottom: py + dot }, brush);
-                            target.FillRectangle(&D2D_RECT_F { left: left + size - dot, top: py, right: left + size, bottom: py + dot }, brush);
-                        }
-                    }
                 }
             }
         }

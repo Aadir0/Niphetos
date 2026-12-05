@@ -12,14 +12,14 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, VK
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, Result, w};
 
-use snowmate::card::{self, Card, Content, Hits};
-use snowmate::install;
+use niphetos::card::{self, Card, Content, Hits};
+use niphetos::install;
 use snowmate_core::text::{self, tr};
 
 /// The app this installer carries, built before it.
-const APP: &[u8] = include_bytes!(env!("Snowmate_APP"));
+const APP: &[u8] = include_bytes!(env!("Niphetos_APP"));
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-const CLASS: PCWSTR = w!("SnowmateSetup");
+const CLASS: PCWSTR = w!("NiphetosSetup");
 const WIDTH: f32 = 400.0;
 const HEIGHT: f32 = 380.0;
 
@@ -50,7 +50,7 @@ fn main() {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
     }
-    snowmate::language::choose();
+    niphetos::language::choose();
     if std::env::args().skip(1).any(|argument| argument.eq_ignore_ascii_case("--silent") || argument.eq_ignore_ascii_case("/s")) {
         let was_running = install::close_running();
         let Ok(exe) = install::install(APP, VERSION) else { std::process::exit(1) };
@@ -91,7 +91,7 @@ fn open() -> Result<()> {
         let window = CreateWindowExW(
             WS_EX_LAYERED | WS_EX_APPWINDOW,
             CLASS,
-            w!("Snowmate Setup"),
+            w!("Niphetos Setup"),
             WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX,
             origin.x,
             origin.y,
@@ -138,10 +138,10 @@ fn words(stage: &Stage, installed: Option<&str>) -> Words {
                 }
                 Some(old) => (text::fill("setup.same", &[("old", old), ("version", VERSION)]), "setup.reinstall"),
             };
-            ("Snowmate", body, if matches!(stage, Stage::Installing) { "setup.installing" } else { button })
+            ("Niphetos", body, if matches!(stage, Stage::Installing) { "setup.installing" } else { button })
         }
         Stage::Done(..) => (tr("setup.settle"), tr("setup.done").to_string(), "setup.open"),
-        Stage::Failed(error) => ("Snowmate", text::fill("setup.failed", &[("error", error)]), "setup.retry"),
+        Stage::Failed(error) => ("Niphetos", text::fill("setup.failed", &[("error", error)]), "setup.retry"),
     };
     Words { title: title.to_uppercase(), body, button: tr(button).to_uppercase(), closable: !matches!(stage, Stage::Installing) }
 }

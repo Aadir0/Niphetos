@@ -19,7 +19,7 @@ pub fn packaged() -> bool {
 
 /// The startup task the package's manifest declares.
 fn task() -> windows::core::Result<StartupTask> {
-    StartupTask::GetAsync(h!("SnowmateStartup"))?.join()
+    StartupTask::GetAsync(h!("NiphetosStartup"))?.join()
 }
 
 pub fn opens_at_login() -> bool {

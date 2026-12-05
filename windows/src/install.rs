@@ -20,16 +20,16 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{GUID, HSTRING, Interface, PCWSTR, w};
 
-const UNINSTALL: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Snowmate");
+const UNINSTALL: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Niphetos");
 const RUN: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 const STARTUP_APPROVED: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run");
-const SETTINGS: PCWSTR = w!("Software\\Snowmate");
-const NAME: PCWSTR = w!("Snowmate");
-/// The app's hidden window, which a running Snowmate always has.
-const CONTROLLER: PCWSTR = w!("SnowmateController");
+const SETTINGS: PCWSTR = w!("Software\\Niphetos");
+const NAME: PCWSTR = w!("Niphetos");
+/// The app's hidden window, which a running Niphetos always has.
+const CONTROLLER: PCWSTR = w!("NiphetosController");
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-/// The version the uninstall entry records, if Snowmate is installed.
+/// The version the uninstall entry records, if Niphetos is installed.
 pub fn installed_version() -> Option<String> {
     read_string(UNINSTALL, w!("DisplayVersion"))
 }
@@ -37,10 +37,10 @@ pub fn installed_version() -> Option<String> {
 /// Puts the app in place and registers it, replacing an older copy. Returns where the app went.
 /// A running copy holds on to its file, so callers close it with `close_running` first.
 pub fn install(app: &[u8], version: &str) -> Result<PathBuf, String> {
-    let folder = known_folder(&FOLDERID_UserProgramFiles).ok_or("the programs folder isn't available")?.join("Snowmate");
+    let folder = known_folder(&FOLDERID_UserProgramFiles).ok_or("the programs folder isn't available")?.join("Niphetos");
     std::fs::create_dir_all(&folder).map_err(|error| format!("couldn't create {}: {error}", folder.display()))?;
-    let exe = folder.join("Snowmate.exe");
-    let staged = folder.join("Snowmate.exe.new");
+    let exe = folder.join("Niphetos.exe");
+    let staged = folder.join("Niphetos.exe.new");
     std::fs::write(&staged, app).map_err(|error| format!("couldn't write {}: {error}", staged.display()))?;
     // A copy that was just asked to quit may hold on to its file for a moment longer.
     let started = Instant::now();
@@ -53,10 +53,10 @@ pub fn install(app: &[u8], version: &str) -> Result<PathBuf, String> {
     }
 
     if let Some(programs) = known_folder(&FOLDERID_Programs) {
-        let _ = shortcut(&exe, &programs.join("Snowmate.lnk"));
+        let _ = shortcut(&exe, &programs.join("Niphetos.lnk"));
     }
     let quoted = format!("\"{}\"", exe.display());
-    write_string(UNINSTALL, w!("DisplayName"), "Snowmate");
+    write_string(UNINSTALL, w!("DisplayName"), "Niphetos");
     write_string(UNINSTALL, w!("DisplayVersion"), version);
     write_string(UNINSTALL, w!("Publisher"), "Mykhailo Bezruchko");
     write_string(UNINSTALL, w!("DisplayIcon"), &exe.display().to_string());
@@ -74,14 +74,14 @@ pub fn install(app: &[u8], version: &str) -> Result<PathBuf, String> {
     Ok(exe)
 }
 
-/// Removes everything Snowmate put on the computer. The app's own folder goes a moment after this process exits.
+/// Removes everything Niphetos put on the computer. The app's own folder goes a moment after this process exits.
 pub fn uninstall() {
     close_running();
     if let Some(programs) = known_folder(&FOLDERID_Programs) {
-        let _ = std::fs::remove_file(programs.join("Snowmate.lnk"));
+        let _ = std::fs::remove_file(programs.join("Niphetos.lnk"));
     }
     if let Some(data) = known_folder(&FOLDERID_LocalAppData) {
-        let _ = std::fs::remove_dir_all(data.join("Snowmate"));
+        let _ = std::fs::remove_dir_all(data.join("Niphetos"));
     }
     let folder = read_string(UNINSTALL, w!("InstallLocation"));
     unsafe {
@@ -90,7 +90,7 @@ pub fn uninstall() {
         let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, NAME);
         let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, STARTUP_APPROVED, NAME);
     }
-    if let Some(folder) = folder.filter(|folder| folder.ends_with("Snowmate")) {
+    if let Some(folder) = folder.filter(|folder| folder.ends_with("Niphetos")) {
         let _ = std::process::Command::new("cmd.exe")
             .raw_arg(format!("/c ping 127.0.0.1 -n 3 >nul & rmdir /s /q \"{folder}\""))
             .creation_flags(CREATE_NO_WINDOW)

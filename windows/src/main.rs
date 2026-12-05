@@ -22,22 +22,22 @@ use windows::core::w;
 
 fn main() {
     log::start();
-    // What "Uninstall" in Settings runs; it removes everything, even with Snowmate still running.
+    // What "Uninstall" in Settings runs; it removes everything, even with Niphetos still running.
     if std::env::args().skip(1).any(|argument| argument == "--uninstall") {
-        snowmate::install::uninstall();
+        niphetos::install::uninstall();
         return;
     }
     unsafe {
-        let _instance = CreateMutexW(None, true, w!("Local\\Snowmate"));
+        let _instance = CreateMutexW(None, true, w!("Local\\Niphetos"));
         if GetLastError() == ERROR_ALREADY_EXISTS {
             log!("Instance already exists, exiting");
             return;
         }
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
-    snowmate::language::choose();
+    niphetos::language::choose();
     std::panic::set_hook(Box::new(|info| log!("panic on the {} thread: {info}", std::thread::current().name().unwrap_or("unnamed"))));
-    log!("Snowmate {}", env!("CARGO_PKG_VERSION"));
+    log!("Niphetos {}", env!("CARGO_PKG_VERSION"));
     if let Err(error) = app::run() {
         log!("failed: {error}");
     }

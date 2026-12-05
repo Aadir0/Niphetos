@@ -200,6 +200,7 @@ fn leaves_waiting_for_a_window_that_closed_away_fall_from_where_it_was() {
     let mut simulation = SnowSimulation::new(1280.0, 800.0, 0.75);
     simulation.set_mode(Mode::Autumn);
     simulation.thaws = false;
+    simulation.wind = 0.0;
     simulation.update_windows(&[surface(7, 300.0, 600.0, 500.0)], 0.2, &none, &none, false);
     run(&mut simulation, 90.0, AWAY);
     simulation.set_intensity(0.0);
@@ -1043,6 +1044,7 @@ fn unwithered_leaves_heap_no_deeper_than_snow() {
     let mut simulation = SnowSimulation::new(800.0, 600.0, 0.75);
     simulation.set_mode(Mode::Autumn);
     simulation.thaws = false;
+    simulation.wind = 0.0;
     for _ in 0..15 * 60 * 30 {
         simulation.step(1.0 / 30.0, AWAY);
     }
@@ -1104,12 +1106,13 @@ fn jerk(simulation: &mut SnowSimulation, id: isize) {
 
 #[test]
 fn a_heap_jerked_off_its_window_comes_off_as_leaves() {
-    let mut simulation = SnowSimulation::new(1280.0, 800.0, 0.75);
+    let mut simulation = SnowSimulation::new(1280.0, 800.0, 1.0);
     simulation.set_mode(Mode::Autumn);
     simulation.thaws = false;
+    simulation.wind = 0.0;
     let none = HashSet::new();
     simulation.update_windows(&[surface(3, 300.0, 650.0, 500.0)], 0.2, &none, &none, false);
-    run(&mut simulation, 120.0, AWAY);
+    run(&mut simulation, 240.0, AWAY);
     simulation.set_intensity(0.0);
     run(&mut simulation, 15.0, AWAY);
     let resting = ledge(&simulation);
@@ -1139,6 +1142,7 @@ fn leaves_stay_put_as_their_window_is_resized() {
     let mut simulation = SnowSimulation::new(1280.0, 800.0, 0.75);
     simulation.set_mode(Mode::Autumn);
     simulation.thaws = false;
+    simulation.wind = 0.0;
     let none = HashSet::new();
     simulation.update_windows(&[surface(3, 300.0, 600.0, 500.0)], 0.2, &none, &none, false);
     run(&mut simulation, 90.0, AWAY);

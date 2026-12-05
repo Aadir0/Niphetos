@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-const ICON: &str = "assets/Snowmate.ico";
+const ICON: &str = "assets/Niphetos.ico";
 const RT_ICON: u16 = 3;
 const RT_GROUP_ICON: u16 = 14;
 const RT_VERSION: u16 = 16;
@@ -18,7 +18,7 @@ fn main() {
     }
     let version = env!("CARGO_PKG_VERSION");
     let icon_file = std::fs::read(ICON).expect("icon");
-    for (binary, description) in [("Snowmate", "Snowmate"), ("Snowmate-Setup", "Snowmate Setup")] {
+    for (binary, description) in [("Niphetos", "Niphetos"), ("Niphetos-Setup", "Niphetos Setup")] {
         // A .res file opens with an empty entry.
         let mut res = vec![0, 0, 0, 0, 32, 0, 0, 0, 0xFF, 0xFF, 0, 0, 0xFF, 0xFF, 0, 0];
         res.extend([0; 16]);

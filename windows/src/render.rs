@@ -370,11 +370,7 @@ impl Gpu {
             CPUAccessFlags: 0,
             MiscFlags: 0,
         };
-        let data = D3D11_SUBRESOURCE_DATA {
-            pSysMem: pic.pixels.as_ptr().cast(),
-            SysMemPitch: pic.width * 4,
-            SysMemSlicePitch: 0,
-        };
+        let data = D3D11_SUBRESOURCE_DATA { pSysMem: pic.pixels.as_ptr().cast(), SysMemPitch: pic.width * 4, SysMemSlicePitch: 0 };
         let mut texture = None;
         let mut view = None;
         unsafe {
@@ -553,7 +549,8 @@ impl Surface {
         unsafe {
             let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
             context.Map(sprite_buffer, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut mapped))?;
-            let (sprites, grounded) = simulation.write_sprites_split(std::slice::from_raw_parts_mut(mapped.pData.cast::<Sprite>(), self.sprite_capacity));
+            let (sprites, grounded) =
+                simulation.write_sprites_split(std::slice::from_raw_parts_mut(mapped.pData.cast::<Sprite>(), self.sprite_capacity));
             context.Unmap(sprite_buffer, 0);
 
             context.Map(height_buffer, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut mapped))?;
@@ -608,8 +605,8 @@ impl Surface {
                 light_color: [simulation.light_color[0], simulation.light_color[1], simulation.light_color[2], 1.0],
                 lights: std::array::from_fn(|k| {
                     simulation.lights.get(k).map_or([0.0; 4], |l| {
-                        let lp = l.lamp_pos(simulation.height());
-                        [lp.x, lp.y, l.angle, 1.0]
+                        let gp = l.glow_pos(simulation.height());
+                        [gp.x, gp.y, l.angle, l.kind.shader_code()]
                     })
                 }),
             };
@@ -723,6 +720,7 @@ impl Surface {
             // Dynamic lighting as the top volumetric layer over the whole scene
             if simulation.dynamic_lighting {
                 gpu.write(&gpu.uniforms, &uniforms)?;
+                context.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
                 context.IASetInputLayout(None);
                 context.VSSetShader(&gpu.night_vertex, None);
                 context.PSSetShader(&gpu.night_fragment, None);

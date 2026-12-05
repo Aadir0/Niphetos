@@ -1,20 +1,20 @@
 [package]
-name = "snowmate"
+name = "niphetos"
 version = "0.13.2"
 edition = "2024"
 publish = false
 autobins = false
 
 [features]
-# Builds Snowmate-Setup.exe, which carries the app built first: see build.sh.
+# Builds Niphetos-Setup.exe, which carries the app built first: see build.sh.
 setup = []
 
 [[bin]]
-name = "Snowmate"
+name = "Niphetos"
 path = "src/main.rs"
 
 [[bin]]
-name = "Snowmate-Setup"
+name = "Niphetos-Setup"
 path = "src/bin/setup.rs"
 required-features = ["setup"]
 

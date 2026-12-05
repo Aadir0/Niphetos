@@ -17,12 +17,12 @@ struct Log {
 static LOG: Mutex<Option<Log>> = Mutex::new(None);
 
 pub fn path() -> Option<PathBuf> {
-    std::env::var_os("LOCALAPPDATA").map(|base| PathBuf::from(base).join("Snowmate").join("Snowmate.log"))
+    std::env::var_os("LOCALAPPDATA").map(|base| PathBuf::from(base).join("Niphetos").join("Niphetos.log"))
 }
 
-/// Starts the log afresh, keeping the last one as `Snowmate.old.log`.
+/// Starts the log afresh, keeping the last one as `Niphetos.old.log`.
 fn open(path: &Path) -> Option<File> {
-    let _ = std::fs::rename(path, path.with_file_name("Snowmate.old.log"));
+    let _ = std::fs::rename(path, path.with_file_name("Niphetos.old.log"));
     File::create(path).ok()
 }
 

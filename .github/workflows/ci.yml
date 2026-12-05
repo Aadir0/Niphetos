@@ -27,14 +27,14 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
-      - run: cargo build --locked --release --bin Snowmate --manifest-path windows/Cargo.toml
+      - run: cargo build --locked --release --bin Niphetos --manifest-path windows/Cargo.toml
       # The Microsoft Store's package, ready to upload to Partner Center.
       - run: windows/store/pack.ps1
         shell: pwsh
       - uses: actions/upload-artifact@v7
         with:
-          name: snowmate-msix
-          path: dist/Snowmate.msix
+          name: niphetos-msix
+          path: dist/Niphetos.msix
 
   mac:
     name: Mac app

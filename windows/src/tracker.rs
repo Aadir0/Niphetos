@@ -84,7 +84,6 @@ thread_local! {
 
 struct Window {
     id: isize,
-    process: String,
     class: String,
     rect: RECT,
     radius: f32,
@@ -148,9 +147,6 @@ pub struct Tracker {
     animating: bool,
     pub listings: u32,
     pub cost: i64,
-    pub excluded: Vec<String>,
-    pub tasks: Vec<String>,
-    pub include_overlays: bool,
 }
 
 impl Tracker {
@@ -187,9 +183,6 @@ impl Tracker {
             animating: false,
             listings: 0,
             cost: 0,
-            excluded: Vec::new(),
-            tasks: Vec::new(),
-            include_overlays: false,
         }
     }
 
@@ -203,15 +196,7 @@ impl Tracker {
         EVENTS.set(Events { changed: false, ..events });
         if due {
             let began = Clock::now();
-            let all = self.list();
-            let mut tasks: Vec<String> = all.iter().map(|w| w.process.clone()).filter(|p| !p.is_empty()).collect();
-            tasks.sort_unstable_by_key(|a| a.to_ascii_lowercase());
-            tasks.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
-            self.tasks = tasks;
-            self.windows = all
-                .into_iter()
-                .filter(|w| !self.excluded.iter().any(|e| e.eq_ignore_ascii_case(&w.process)))
-                .collect();
+            self.windows = self.list();
             self.owners = self.windows.iter().filter_map(|window| Some((window.id, self.owner(&window.rect)?.to_string()))).collect();
             let maximized_filling = self
                 .windows
@@ -330,7 +315,7 @@ impl Tracker {
     /// The windows on display `name` that snow can settle on, in its overlay coordinates. `area` is the display's work
     /// area in physical pixels, `size` the overlay's size in DIPs. Windows whose snow lies on another display only hide
     /// snow here.
-    pub fn surfaces(&self, name: &str, area: &RECT, size: (u32, u32), include_overlays: bool) -> Vec<WindowSurface> {
+    pub fn surfaces(&self, name: &str, area: &RECT, size: (u32, u32)) -> Vec<WindowSurface> {
         let (width, height) = (size.0 as f32, size.1 as f32);
         let sy = height / (area.bottom - area.top).max(1) as f32;
         let mut blockers: Vec<Rect> = Vec::new();
@@ -354,17 +339,7 @@ impl Tracker {
             let room_above = ((r.top - area.top) as f32 * sy >= 6.0 && frame.max_y() < height) || self.below_display(name, r, sy);
             let on_screen = frame.max_x() > 0.0 && frame.min_x() < width && frame.max_y() > 0.0;
             let here = self.owners.get(&window.id).is_none_or(|owner| owner == name);
-            let is_popup_menu = window.class.starts_with("#32768")
-                || window.class.contains("Menu")
-                || window.class.contains("Popup")
-                || window.class.contains("XamlIsland")
-                || window.class.contains("Flyout")
-                || window.class.contains("Tooltip")
-                || window.class.contains("DropDown")
-                || window.class.contains("Xaml_WindowedPopupClass");
-            let is_own_ui = window.class.starts_with("Snowmate");
-            let overlay_ok = include_overlays && !is_own_ui && !fills_screen && frame.width >= 60.0 && frame.height >= 24.0;
-            if here && room_above && on_screen && !fills_screen && (overlay_ok || (!window.cover_only && !is_popup_menu && frame.width >= 120.0 && frame.height >= 60.0)) {
+            if here && room_above && on_screen && !fills_screen && !window.cover_only && frame.width >= 120.0 && frame.height >= 60.0 {
                 let radius = window.radius.min(frame.width / 2.0).min(frame.height / 2.0);
                 let region = Rect { x: frame.x, y: frame.max_y() - radius, width: frame.width, height: 40.0 + radius };
                 surfaces.push(WindowSurface {
@@ -519,8 +494,8 @@ impl Tracker {
             }
             let extended = GetWindowLongPtrW(window, GWL_EXSTYLE) as u32;
             let style = GetWindowLongPtrW(window, GWL_STYLE) as u32;
-            // Never treat popup menus, context menus, tooltips, or flyouts as window surfaces unless PopUp accumulation is on
-            if !self.include_overlays && (style & WS_POPUP.0 != 0) && (style & WS_CAPTION.0 == 0) && (style & WS_THICKFRAME.0 == 0) {
+            // Never treat popup menus, context menus, tooltips, or flyouts as window surfaces.
+            if (style & WS_POPUP.0 != 0) && (style & WS_CAPTION.0 == 0) && (style & WS_THICKFRAME.0 == 0) {
                 return None;
             }
             // Click-through windows are overlays like this one, not something snow could rest on.
@@ -571,7 +546,6 @@ impl Tracker {
             let scale = if toast { GetDpiForWindow(window).max(96) as f32 / 96.0 } else { 1.0 };
             Some(Window {
                 id,
-                process: proc_name,
                 cover_only: COVER_ONLY.contains(&class.as_str()),
                 class,
                 rect,

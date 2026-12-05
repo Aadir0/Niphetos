@@ -51,21 +51,21 @@ pub struct Settings {
     pub fall_speed: f32,
     pub swirl_strength: f32,
     pub swirl_radius: f32,
+    pub pile_drag: f32,
     pub minigame: bool,
     pub minecraft_snow: bool,
     pub dynamic_lighting: bool,
     pub place_lights: bool,
+    pub light_kind: u32,
     pub light_color: u32,
     pub custom_light_color: u32,
     pub light_intensity: f32,
-    pub snow_on_overlays: bool,
-    pub excluded_tasks: Vec<String>,
 }
 
 impl Settings {
     /// Whether snow settles anywhere.
     pub fn accumulates(&self) -> bool {
-        self.ground || self.snow_on_windows || self.snow_on_overlays
+        self.ground || self.snow_on_windows
     }
 
     pub fn load() -> Settings {
@@ -103,16 +103,15 @@ impl Settings {
             fall_speed: read(w!("fallSpeed")).map_or(1.0, |v| (v as f32 / 100.0).clamp(0.25, 3.0)),
             swirl_strength: read(w!("swirlStrength")).map_or(1.0, |v| (v as f32 / 100.0).clamp(0.25, 2.5)),
             swirl_radius: read(w!("swirlRadius")).map_or(80.0, |v| (v as f32).clamp(40.0, 160.0)),
+            pile_drag: read(w!("pileDrag")).map_or(1.0, |v| (v as f32 / 100.0).clamp(0.0, 2.0)),
             minigame: read(w!("minigame")).is_some_and(|v| v != 0),
             minecraft_snow: read(w!("minecraftSnow")).is_some_and(|v| v != 0),
             dynamic_lighting: read(w!("dynamicLighting")).is_some_and(|v| v != 0),
             place_lights: read(w!("placeLights")).is_some_and(|v| v != 0),
+            light_kind: read(w!("lightKind")).map_or(0, |v| v.min(3)),
             light_color: read(w!("lightColor")).map_or(0, |v| v.min(6)),
             custom_light_color: read(w!("customLightColor")).unwrap_or(0x00FF_C766),
             light_intensity: read(w!("lightIntensity")).map_or(1.0, |v| (v as f32 / 100.0).clamp(0.25, 2.0)),
-            snow_on_overlays: read(w!("snowOnOverlays")).is_some_and(|v| v != 0),
-            excluded_tasks: read_string(w!("excludedTasks"))
-                .map_or_else(Vec::new, |s| s.split(';').filter(|p| !p.is_empty()).map(str::to_string).collect()),
             picked: Picked::load(read(w!("mode")), read(w!("autumn")), read(w!("mixed")), [read(w!("mix0")), read(w!("mix1"))]),
         }
     }
@@ -146,15 +145,15 @@ impl Settings {
         write(w!("fallSpeed"), (self.fall_speed * 100.0).round() as u32);
         write(w!("swirlStrength"), (self.swirl_strength * 100.0).round() as u32);
         write(w!("swirlRadius"), self.swirl_radius.round() as u32);
+        write(w!("pileDrag"), (self.pile_drag * 100.0).round() as u32);
         write(w!("minigame"), self.minigame as u32);
         write(w!("minecraftSnow"), self.minecraft_snow as u32);
         write(w!("dynamicLighting"), self.dynamic_lighting as u32);
         write(w!("placeLights"), self.place_lights as u32);
+        write(w!("lightKind"), self.light_kind);
         write(w!("lightColor"), self.light_color);
         write(w!("customLightColor"), self.custom_light_color);
         write(w!("lightIntensity"), (self.light_intensity * 100.0).round() as u32);
-        write(w!("snowOnOverlays"), self.snow_on_overlays as u32);
-        write_string(w!("excludedTasks"), &self.excluded_tasks.join(";"));
     }
 }
 
@@ -226,26 +225,6 @@ fn now() -> u32 {
 fn write(name: PCWSTR, value: u32) {
     unsafe {
         let _ = RegSetKeyValueW(HKEY_CURRENT_USER, KEY, name, REG_DWORD.0, Some((&raw const value).cast::<c_void>()), 4);
-    }
-}
-
-fn read_string(name: PCWSTR) -> Option<String> {
-    let mut buf = [0u16; 1024];
-    let mut size = (buf.len() * 2) as u32;
-    let status = unsafe {
-        RegGetValueW(HKEY_CURRENT_USER, KEY, name, RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr().cast::<c_void>()), Some(&mut size))
-    };
-    if status != ERROR_SUCCESS || size < 2 {
-        return None;
-    }
-    let len = (size as usize / 2).saturating_sub(1);
-    Some(String::from_utf16_lossy(&buf[..len]))
-}
-
-fn write_string(name: PCWSTR, value: &str) {
-    let wide: Vec<u16> = value.encode_utf16().chain([0]).collect();
-    unsafe {
-        let _ = RegSetKeyValueW(HKEY_CURRENT_USER, KEY, name, REG_SZ.0, Some(wide.as_ptr().cast::<c_void>()), (wide.len() * 2) as u32);
     }
 }
 

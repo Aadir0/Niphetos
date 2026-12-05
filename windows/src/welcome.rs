@@ -8,14 +8,14 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, VK
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, Result, w};
 
-use snowmate::card::{self, Card, Content, Hits, MARGIN};
+use niphetos::card::{self, Card, Content, Hits, MARGIN};
 use snowmate_core::geometry::V2;
 use snowmate_core::text::tr;
 
 use crate::log;
 use crate::snow::Piece;
 
-const CLASS: PCWSTR = w!("SnowmateWelcome");
+const CLASS: PCWSTR = w!("NiphetosWelcome");
 const WIDTH: f32 = 440.0;
 const HEIGHT: f32 = 430.0;
 const TITLE: &str = "IT'S SNOWING\nON YOUR DESKTOP.";
@@ -104,7 +104,7 @@ fn open() -> Result<()> {
         let window = CreateWindowExW(
             WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
             CLASS,
-            w!("Snowmate"),
+            w!("Niphetos"),
             WS_POPUP,
             origin.x,
             origin.y,

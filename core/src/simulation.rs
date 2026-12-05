@@ -17,7 +17,7 @@ use ghosts::Haunting;
 pub use neighbours::{Borrowed, Carried, Caught, Mapping, Stray};
 use pumpkins::Pumpkins;
 use rain::Rain;
-pub use snowman::{Snowball, SnowballFight, Snowman, SnowSplat};
+pub use snowman::{SnowSplat, Snowball, SnowballFight, Snowman};
 
 pub type WindowId = isize;
 
@@ -78,7 +78,7 @@ const LEAF_SHARE: f32 = 0.07;
 /// The share of a heap one fallen leaf makes up.
 const LEAF_AREA: f32 = 24.0;
 /// Leaves lie loosely, with air between them: the bulk a landing leaf adds to its heap, per point of its length.
-const LEAF_BULK: f32 = 1.1;
+const LEAF_BULK: f32 = 5.5;
 /// How much of a heap's visible bulk each leaf coming off it stands for: a heap is packed with overlapping leaves,
 /// so as many fly off as it looked to hold.
 const LEAF_SHOWN: f32 = 30.0;
@@ -393,6 +393,7 @@ struct Air {
     clock: f64,
     cursor: Option<V2>,
     cursor_velocity: V2,
+    pile_drag: f32,
     held_layers: Vec<usize>,
     heights_changed: bool,
     windows_changed: bool,
@@ -417,26 +418,95 @@ struct Air {
     pub wind: f32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum LightKind {
+    #[default]
+    HangingLamp = 0,
+    PointLight = 1,
+    StreetLamp = 2,
+    FloodLight = 3,
+}
+
+impl LightKind {
+    pub fn from_u32(v: u32) -> Self {
+        match v {
+            1 => Self::PointLight,
+            2 => Self::StreetLamp,
+            3 => Self::FloodLight,
+            _ => Self::HangingLamp,
+        }
+    }
+
+    pub fn is_hanging(self) -> bool {
+        matches!(self, Self::HangingLamp | Self::FloodLight)
+    }
+
+    pub fn shader_code(self) -> f32 {
+        match self {
+            Self::HangingLamp => 1.0,
+            Self::PointLight => 2.0,
+            Self::StreetLamp => 3.0,
+            Self::FloodLight => 4.0,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct HangingLight {
     pub pos: V2,
     pub angle: f32,
-    pub angular_vel: f32,
+    pub end: V2,
+    pub end_vel: V2,
+    pub mid: V2,
+    pub mid_vel: V2,
     pub dragged: bool,
+    pub moving: bool,
+    pub kind: LightKind,
 }
 
 impl HangingLight {
     pub fn new(pos: V2) -> Self {
-        Self { pos, angle: 0.0, angular_vel: 0.0, dragged: false }
+        Self::with_kind(pos, LightKind::HangingLamp, 900.0)
     }
 
-    /// World position of the lamp hood at the bottom of the swung chain.
+    pub fn with_kind(pos: V2, kind: LightKind, height: f32) -> Self {
+        let chain_h = (height - pos.y).max(24.0);
+        Self {
+            pos,
+            angle: 0.0,
+            end: V2::new(0.0, -chain_h),
+            end_vel: V2::ZERO,
+            mid: V2::new(0.0, -chain_h * 0.5),
+            mid_vel: V2::ZERO,
+            dragged: false,
+            moving: false,
+            kind,
+        }
+    }
+
+    /// World position of the light fixture (connector ring for hanging lamps, head for street/point/etc.).
     pub fn lamp_pos(&self, height: f32) -> V2 {
-        let chain_h = (height - self.pos.y).max(24.0);
-        V2::new(
-            self.pos.x + chain_h * self.angle.sin(),
-            height - chain_h * self.angle.cos(),
-        )
+        match self.kind {
+            LightKind::HangingLamp | LightKind::FloodLight => V2::new(self.pos.x + self.end.x, height + self.end.y),
+            LightKind::StreetLamp => {
+                let top_y = self.pos.y.clamp((height * 0.22).max(120.0), (height - 48.0).max(140.0));
+                V2::new(self.pos.x, top_y)
+            }
+            LightKind::PointLight => self.pos,
+        }
+    }
+
+    /// World position of the light emission center (matches the shader's bulb/core).
+    pub fn glow_pos(&self, height: f32) -> V2 {
+        let lp = self.lamp_pos(height);
+        match self.kind {
+            LightKind::HangingLamp | LightKind::FloodLight => {
+                // Bulb sits 22px below the connector ring along the swung lamp axis.
+                let offset = 22.0;
+                V2::new(lp.x + offset * self.angle.sin(), lp.y - offset * self.angle.cos())
+            }
+            _ => lp,
+        }
     }
 }
 
@@ -453,12 +523,13 @@ pub struct SnowSimulation {
     pub fall_speed: f32,
     pub swirl_strength: f32,
     pub swirl_radius: f32,
+    pub pile_drag: f32,
     pub dynamic_lighting: bool,
     pub place_lights: bool,
+    pub light_kind: LightKind,
     pub lights: Vec<HangingLight>,
     pub light_color: [f32; 3],
     pub light_intensity: f32,
-    pub snow_on_overlays: bool,
     pub accumulates: bool,
     /// Whether snow and leaves settle along the bottom of the screen; rain splashes there either way.
     pub ground_settles: bool,
@@ -529,12 +600,13 @@ impl SnowSimulation {
             fall_speed: 1.0,
             swirl_strength: 1.0,
             swirl_radius: 80.0,
+            pile_drag: 1.0,
             dynamic_lighting: false,
             place_lights: false,
+            light_kind: LightKind::HangingLamp,
             lights: Vec::new(),
             light_color: [1.0, 0.78, 0.40],
             light_intensity: 1.0,
-            snow_on_overlays: false,
             thaws: false,
             accumulates: true,
             ground_settles: true,
@@ -578,6 +650,7 @@ impl SnowSimulation {
                 clock: 0.0,
                 cursor: None,
                 cursor_velocity: V2::ZERO,
+                pile_drag: 1.0,
                 held_layers: Vec::new(),
                 heights_changed: false,
                 windows_changed: false,
@@ -859,6 +932,7 @@ impl SnowSimulation {
     /// Returns whether anything visible changed.
     pub fn step(&mut self, dt: f32, cursor: V2) -> bool {
         self.air.clock += dt as f64;
+        self.air.pile_drag = self.pile_drag;
         let was_moving = self.moving() || self.haunting.moving();
         self.air.heights_changed = false;
 
@@ -886,10 +960,48 @@ impl SnowSimulation {
         let clock = self.air.clock as f32;
         self.snowman.step(dt, clock, self.width, self.height, &mut self.layers, &self.ids, &self.surfaces, cursor, &mut self.air, self.temperature);
         if self.dynamic_lighting {
+            let h = self.height;
             for light in &mut self.lights {
-                let torque = -16.0 * light.angle.sin() - 3.2 * light.angular_vel;
-                light.angular_vel = (light.angular_vel + torque * dt).clamp(-3.5, 3.5);
-                light.angle = (light.angle + light.angular_vel * dt).clamp(-0.38, 0.38);
+                if light.kind.is_hanging() {
+                    let chain_h = (h - light.pos.y).max(24.0);
+                    if !light.dragged {
+                        // 2D string-pendulum physics with slack & bendable midpoint
+                        light.end_vel.y -= 980.0 * dt;
+                        let damp = (-2.2 * dt).exp();
+                        light.end_vel *= damp;
+                        light.end += light.end_vel * dt;
+                        let len = light.end.length();
+                        if len > chain_h {
+                            let dir = light.end / len;
+                            light.end = dir * chain_h;
+                            let radial = light.end_vel.dot(dir);
+                            if radial > 0.0 {
+                                light.end_vel -= dir * radial;
+                            }
+                        }
+                        if light.end.y > -8.0 {
+                            light.end.y = -8.0;
+                            if light.end_vel.y > 0.0 {
+                                light.end_vel.y = 0.0;
+                            }
+                        }
+                    }
+                    // Midpoint sags downward with slack and lags horizontally with inertia
+                    let dist = light.end.length().min(chain_h);
+                    let slack_sag = ((chain_h * chain_h - dist * dist).max(0.0)).sqrt() * 0.55;
+                    let target_mid = light.end * 0.5 + V2::new(0.0, -slack_sag);
+                    light.mid_vel += (target_mid - light.mid) * 85.0 * dt;
+                    light.mid_vel *= (-7.5 * dt).exp();
+                    light.mid += light.mid_vel * dt;
+                    if light.mid.y > -4.0 {
+                        light.mid.y = -4.0;
+                    }
+                    // Lamp hood tilts with the bottom tangent of the Bezier string
+                    let tangent = light.end - light.mid;
+                    light.angle = tangent.x.atan2((-tangent.y).max(4.0)).clamp(-0.68, 0.68);
+                } else {
+                    light.angle = 0.0;
+                }
             }
         }
         if self.leaf_vortex {
@@ -1066,28 +1178,51 @@ impl SnowSimulation {
         count += self.snowman.write_sprites(&self.surfaces, self.width, self.height, &mut buffer[count..]);
         if self.dynamic_lighting {
             for (idx, light) in self.lights.iter().enumerate() {
-                if count + 1 >= buffer.len() {
+                let needed = if light.kind.is_hanging() || light.kind == LightKind::StreetLamp { 2 } else { 1 };
+                if count + needed > buffer.len() {
                     break;
                 }
-                let chain_h = (self.height - light.pos.y).max(24.0);
                 let lamp_pos = light.lamp_pos(self.height);
-                buffer[count] = Sprite {
-                    position: V2::new(light.pos.x, light.pos.y + chain_h * 0.5),
-                    size: chain_h,
-                    alpha: 1.0,
-                    soft: 1.0,
-                    tint: [1.0; 3],
-                    ghost: [-15.0, chain_h, light.angle, 0.0],
-                    ..Sprite::default()
+                if light.kind.is_hanging() {
+                    let chain_h = (self.height - light.pos.y).max(24.0);
+                    let quad_size = (chain_h * 2.2).max(64.0);
+                    buffer[count] = Sprite {
+                        position: V2::new(light.pos.x, self.height),
+                        size: quad_size,
+                        alpha: 1.0,
+                        soft: 1.0,
+                        tint: [1.0; 3],
+                        ghost: [-15.0, chain_h, light.mid.x, light.mid.y],
+                        pose: [light.end.x, light.end.y, 0.0, 0.0],
+                        ..Sprite::default()
+                    };
+                    count += 1;
+                } else if light.kind == LightKind::StreetLamp {
+                    let pole_h = lamp_pos.y.max(40.0);
+                    buffer[count] = Sprite {
+                        position: V2::new(lamp_pos.x, pole_h * 0.5),
+                        size: pole_h,
+                        alpha: 1.0,
+                        soft: 1.0,
+                        tint: [1.0; 3],
+                        ghost: [-16.0, pole_h, self.height, 0.0],
+                        ..Sprite::default()
+                    };
+                    count += 1;
+                }
+                let kind_f = match light.kind {
+                    LightKind::HangingLamp => 0.0,
+                    LightKind::PointLight => 1.0,
+                    LightKind::StreetLamp => 2.0,
+                    LightKind::FloodLight => 3.0,
                 };
-                count += 1;
                 buffer[count] = Sprite {
                     position: lamp_pos,
                     size: 112.0,
                     alpha: 1.0,
                     soft: 1.0,
                     tint: [1.0; 3],
-                    ghost: [-14.0, self.air.clock as f32 + idx as f32 * 1.7, light.angle, 0.0],
+                    ghost: [-14.0, self.air.clock as f32 + idx as f32 * 1.7, light.angle, kind_f],
                     ..Sprite::default()
                 };
                 count += 1;
@@ -1164,21 +1299,46 @@ impl SnowSimulation {
         let has_leaves = self.air.modes.contains(&Mode::Autumn) || self.air.modes.contains(&Mode::Blossom);
         let has_rain = self.air.modes.contains(&Mode::Rain);
 
-        // Dynamic Lighting: Left-click drag/swing any placed light anywhere on screen,
-        // and middle-click in open air to place/remove up to 5 lights.
+        // Dynamic Lighting:
+        // - Left-click drag swings hanging lamps from their fixed top chain anchor (or moves non-hanging lights).
+        // - Right-click drag repositions any light.
+        // - Middle-click in open air places/removes up to 16 lights.
         if self.dynamic_lighting {
             let h = self.height;
             if lbutton_pressed {
                 if let Some(light) = self.lights.iter_mut().find(|l| (l.lamp_pos(h) - cursor).length() < 54.0) {
                     light.dragged = true;
+                    light.moving = false;
+                    return;
+                }
+            }
+            if rbutton_pressed {
+                if let Some(light) = self.lights.iter_mut().find(|l| (l.lamp_pos(h) - cursor).length() < 54.0) {
+                    light.moving = true;
+                    light.dragged = false;
                     return;
                 }
             }
             if lbutton_down {
                 if let Some(light) = self.lights.iter_mut().find(|l| l.dragged) {
-                    let dx = cursor.x - light.pos.x;
-                    light.pos = V2::new(cursor.x.clamp(24.0, (self.width - 24.0).max(24.0)), cursor.y.clamp(24.0, (self.height - 24.0).max(24.0)));
-                    light.angular_vel = (light.angular_vel - dx * 0.035).clamp(-3.0, 3.0);
+                    if light.kind.is_hanging() {
+                        let chain_h = (h - light.pos.y).max(24.0);
+                        let mut desired = cursor - V2::new(light.pos.x, h);
+                        let len = desired.length();
+                        if len > chain_h {
+                            desired = desired * (chain_h / len);
+                        }
+                        if desired.y > -8.0 {
+                            desired.y = -8.0;
+                        }
+                        let v = (desired - light.end) * 30.0;
+                        let v_len = v.length();
+                        light.end_vel = if v_len > 1200.0 { v * (1200.0 / v_len) } else { v };
+                        light.end = desired;
+                    } else {
+                        light.pos =
+                            V2::new(cursor.x.clamp(24.0, (self.width - 24.0).max(24.0)), cursor.y.clamp(24.0, (self.height - 24.0).max(24.0)));
+                    }
                     return;
                 }
             } else {
@@ -1186,17 +1346,36 @@ impl SnowSimulation {
                     light.dragged = false;
                 }
             }
+            if rbutton_down {
+                if let Some(light) = self.lights.iter_mut().find(|l| l.moving) {
+                    light.pos = V2::new(cursor.x.clamp(24.0, (self.width - 24.0).max(24.0)), cursor.y.clamp(24.0, (self.height - 24.0).max(24.0)));
+                    let chain_h = (h - light.pos.y).max(24.0);
+                    light.end = V2::new(0.0, -chain_h);
+                    light.end_vel = V2::ZERO;
+                    light.mid = V2::new(0.0, -chain_h * 0.5);
+                    light.mid_vel = V2::ZERO;
+                    return;
+                }
+            } else {
+                for light in &mut self.lights {
+                    light.moving = false;
+                }
+            }
             if self.place_lights && mbutton_pressed {
                 let on_snow = self.air.modes.contains(&Mode::Snow)
-                    && !self.haunting.on
                     && (self.snowman.held_ball.is_some()
                         || self.snowman.is_on_snow_accumulation(cursor, &self.layers, &self.ids, &self.surfaces)
                         || self.snowman.is_near_piled_ball(cursor));
                 if let Some(existing) = self.lights.iter().position(|l| (l.lamp_pos(h) - cursor).length() < 42.0) {
                     self.lights.swap_remove(existing);
                     return;
-                } else if !on_snow && self.lights.len() < 5 {
-                    self.lights.push(HangingLight::new(cursor));
+                } else if !on_snow && self.lights.len() < 16 {
+                    let pos = if self.light_kind == LightKind::StreetLamp {
+                        V2::new(cursor.x.clamp(24.0, (self.width - 24.0).max(24.0)), cursor.y.clamp((h * 0.28).max(160.0), (h - 48.0).max(160.0)))
+                    } else {
+                        cursor
+                    };
+                    self.lights.push(HangingLight::with_kind(pos, self.light_kind, h));
                     return;
                 }
             }
@@ -1224,11 +1403,6 @@ impl SnowSimulation {
         }
 
         self.snowman.lbutton_down = false;
-        if self.haunting.on {
-            self.snowman.mbutton_down = false;
-            self.snowman.held_ball = None;
-            return;
-        }
         self.snowman.mbutton_down = mbutton_down;
 
         // Custom snowman accessory cycling:
@@ -1265,6 +1439,8 @@ impl SnowSimulation {
                 if (on_snow || near_piled) && self.snowman.snowmen.len() < 6 {
                     self.snowman.place_held_ball(cursor, &self.layers, &self.ids, &self.surfaces, self.width, self.height, &mut self.air);
                 }
+            } else if self.snowman.is_halloween && near_piled && self.snowman.snowmen.len() < 6 {
+                self.snowman.place_pumpkin_on_base(cursor, &self.layers, &self.ids, &self.surfaces, self.width, self.height, &mut self.air);
             } else {
                 let _ = self.snowman.handle_click(cursor, &self.surfaces, self.width, self.height, &mut self.air);
             }
@@ -1568,12 +1744,7 @@ impl SnowSimulation {
         let gather_r = (radius * 2.2).max(160.0);
         const MAX_SWIRL_LEAVES: usize = 45;
 
-        let mut in_swirl = self
-            .air
-            .grains
-            .iter()
-            .filter(|g| g.kind.leafy() && (g.position - cursor).length() < gather_r + 30.0)
-            .count();
+        let mut in_swirl = self.air.grains.iter().filter(|g| g.kind.leafy() && (g.position - cursor).length() < gather_r + 30.0).count();
 
         // Lift lying leaves near the cursor into the spherical swirl (clamped to MAX_SWIRL_LEAVES)
         let mut lifted = 0usize;
@@ -2158,13 +2329,9 @@ impl SnowSimulation {
             };
             // Temperature-scaled snow pile cap (used for thaw floor when warm and deposition cap when cold)
             let temp_cap = snow_cap(temp, li == 0);
-            if (!self.accumulates || self.thaws || bare || temp > 0.0) && (temp_factor > 0.0 || !self.accumulates || bare) {
-                let floor = if !self.accumulates || bare {
-                    0.0
-                } else {
-                    temp_cap
-                };
-                let effective_pace = if self.thaws || temp > 0.0 { melt_pace * temp_factor.max(0.25) } else { melt_pace };
+            if !self.accumulates || bare || (self.thaws && temp_factor > 0.0) {
+                let floor = if !self.accumulates || bare { 0.0 } else { temp_cap };
+                let effective_pace = if self.thaws { melt_pace * temp_factor.max(0.25) } else { melt_pace };
                 if layer.thaw(dt * effective_pace, floor, THAW_RATE, THAW_TIME) {
                     self.air.heights_changed = true;
                 }
@@ -2225,7 +2392,7 @@ impl SnowSimulation {
         let rest = layer.surface(i) - layer.base().y;
         let steps = ((size / 5.0) as usize).max(1);
         let blend = if petal { Blend::BLOSSOM } else { Blend::AUTUMN };
-        if area > 0.0 && (layer.heights[i] < 8.0 || layer.blend(i).leaves < 0.4) {
+        if area > 0.0 {
             for step in 0..steps {
                 let along = (step as f32 + 0.5) / steps as f32 - 0.5;
                 let missed = layer.deposit(area / steps as f32, spot + along * size * 0.8, true, blend);
@@ -2351,9 +2518,10 @@ impl SnowSimulation {
             };
             let surface = layer.surface(i) - layer.base().y;
             let point = V2::new(x, layer.base().y + leaf.rest);
-            if let Some(cursor) = self.air.cursor
+            if self.pile_drag > 0.01
+                && let Some(cursor) = self.air.cursor
                 && speed > 8.0
-                && (point - cursor).length() < CURSOR_RADIUS + leaf.size * 0.4
+                && (point - cursor).length() < CURSOR_RADIUS * self.pile_drag.clamp(0.1, 2.5) + leaf.size * 0.4
             {
                 let velocity = self.air.swept(self.air.cursor_velocity);
                 self.fly(k, li, velocity, false);
@@ -2792,7 +2960,13 @@ impl Air {
             let area = ledge.leaves.iter().map(|l| l.max(0.0)).sum::<f32>() * share * COLUMN_WIDTH;
             let seen =
                 (0..ledge.count()).map(|i| (ledge.heights[i] - LEAF_COVER).max(0.0) * ledge.blend(i).leaves).sum::<f32>() * share * COLUMN_WIDTH;
-            if area > 0.0 { (seen / LEAF_SHOWN - ledge.lying_leaves).max(0.0) * LEAF_SHOWN / area } else { 0.0 }
+            if area > 0.0 {
+                let extra =
+                    (seen / LEAF_SHOWN - ledge.lying_leaves * share).max(if seen > LEAF_SHOWN * 2.0 { seen / LEAF_SHOWN * 0.25 } else { 0.0 });
+                extra * LEAF_SHOWN / area
+            } else {
+                0.0
+            }
         } else {
             0.0
         };
@@ -2994,7 +3168,10 @@ impl Air {
     }
 
     fn carve(&mut self, layer: &mut SnowLayer, li: usize, center: V2, velocity: V2, travel: f32, last: bool) {
-        let radius = CURSOR_RADIUS;
+        if self.pile_drag <= 0.01 {
+            return;
+        }
+        let radius = CURSOR_RADIUS * self.pile_drag.clamp(0.1, 2.5);
         let base = layer.base();
         let lower = (((center.x - radius - base.x) / COLUMN_WIDTH).floor() as i64).max(0);
         let upper = (((center.x + radius - base.x) / COLUMN_WIDTH).floor() as i64).min(layer.count() as i64 - 1);
@@ -3266,12 +3443,17 @@ impl Air {
     /// The air a moving cursor drags along, which carries off what falls through it: where it is and how fast it
     /// goes; none while the cursor is still.
     fn cursor_wake(&self) -> Option<(V2, V2)> {
+        if self.pile_drag <= 0.01 {
+            return None;
+        }
         let cursor = self.cursor?;
         let speed = self.cursor_velocity.length();
         if speed <= 120.0 {
             return None;
         }
-        Some((cursor, if speed > 400.0 { self.cursor_velocity * (400.0 / speed) } else { self.cursor_velocity }))
+        let scale = self.pile_drag.clamp(0.1, 2.5);
+        let vel = if speed > 400.0 { self.cursor_velocity * (400.0 / speed) } else { self.cursor_velocity };
+        Some((cursor, vel * scale))
     }
 
     fn wind_speed(&self) -> f32 {
@@ -3281,7 +3463,7 @@ impl Air {
     fn breeze(&self) -> f32 {
         let t = self.clock;
         // A gentle, pleasant wind that gives falling snow a graceful horizontal drift
-        let base = (22.0 + 12.0 * (t * 0.20).sin() + 6.0 * (t * 0.45 + 1.2).sin()) as f32;
+        let base = (10.0 * (t * 0.07).sin() + 6.0 * (t * 0.19 + 1.7).sin() + 3.0 * (t * 0.43 + 4.1).sin()) as f32;
         base * self.wind
     }
 
@@ -3571,17 +3753,9 @@ fn snow_cap(temperature: f32, is_ground: bool) -> f32 {
     let temp = temperature.clamp(-10.0, 10.0);
     if temp <= 0.0 {
         let cold_t = (-temp / 10.0).clamp(0.0, 1.0);
-        if is_ground {
-            12.0 + cold_t * 16.0
-        } else {
-            5.0 + cold_t * 6.0
-        }
+        if is_ground { 12.0 + cold_t * 16.0 } else { 5.0 + cold_t * 6.0 }
     } else {
         let warm_t = (1.0 - temp / 10.0).clamp(0.0, 1.0);
-        if is_ground {
-            12.0 * warm_t
-        } else {
-            5.0 * warm_t
-        }
+        if is_ground { 12.0 * warm_t } else { 5.0 * warm_t }
     }
 }

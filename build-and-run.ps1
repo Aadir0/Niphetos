@@ -8,8 +8,8 @@ if (Test-Path $winlibs) {
 $env:RUSTFLAGS = "-C link-self-contained=yes"
 
 Get-Process Snowhush -ErrorAction SilentlyContinue | Stop-Process -Force
-Get-Process Snowmate -ErrorAction SilentlyContinue | Stop-Process -Force
+Get-Process Niphetos -ErrorAction SilentlyContinue | Stop-Process -Force
 
 cargo +stable-x86_64-pc-windows-gnu build --release --manifest-path "$PSScriptRoot\windows\Cargo.toml"
 
-Start-Process -FilePath "$PSScriptRoot\windows\target\release\Snowmate.exe"
+Start-Process -FilePath "$PSScriptRoot\windows\target\release\Niphetos.exe"

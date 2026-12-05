@@ -31,7 +31,7 @@ use crate::prefs::Settings;
 use crate::render::{Ambient, Gpu, LANTERN_REACH, Surface};
 use crate::tracker::{COVER_ONLY, Tracker, class_name, cloaked, local_frame, process_name};
 
-const CLASS: PCWSTR = w!("SnowmateOverlay");
+const CLASS: PCWSTR = w!("NiphetosOverlay");
 /// Seconds the snow takes to fade out of a full-screen app's way, and back in once it goes.
 const FADE_OUT: f32 = 0.25;
 const FADE_IN: f32 = 0.35;
@@ -191,7 +191,7 @@ pub fn listen() -> Result<Listener> {
         let window = CreateWindowExW(
             WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             CLASS,
-            w!("Snowmate"),
+            w!("Niphetos"),
             WS_POPUP,
             0,
             0,
@@ -338,10 +338,7 @@ impl Screen {
         let alt_down = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(0x12) } < 0;
 
         let cursor_in_bounds = cursor.x >= 0.0 && cursor.x <= self.size.0 as f32 && cursor.y >= 0.0 && cursor.y <= self.size.1 as f32;
-        if cursor_in_bounds
-            || self.simulation.snowman.dragging_index.is_some()
-            || self.simulation.snowman.held_ball.is_some()
-        {
+        if cursor_in_bounds || self.simulation.snowman.dragging_index.is_some() || self.simulation.snowman.held_ball.is_some() {
             self.simulation.handle_mouse(
                 cursor,
                 lbutton_down,
@@ -431,7 +428,7 @@ impl Screen {
             self.taskbar = taskbar;
             self.simulation.covers = tracker.covers(&self.monitor.rect, self.size);
             self.simulation.forget_closed(|id| tracker.exists(id));
-            let mut surfaces = tracker.surfaces(&self.monitor.name, &self.monitor.rect, self.size, self.simulation.snow_on_overlays);
+            let mut surfaces = tracker.surfaces(&self.monitor.name, &self.monitor.rect, self.size);
             surfaces.extend(self.taskbar.clone());
             if !(self.synced && surfaces == self.surfaces) {
                 self.synced = true;
@@ -732,7 +729,7 @@ fn lowest_open_popup() -> Option<HWND> {
             unsafe { GetWindowThreadProcessId(window, Some(&mut process)) };
             let popup = class == "#32768"
                 || class == "tooltips_class32"
-                || class == "SnowmateMenu"
+                || class == "NiphetosMenu"
                 || COVER_ONLY.contains(&class.as_str())
                 || (process == shell && class != "Shell_TrayWnd" && class != "Shell_SecondaryTrayWnd");
             top.push((class, process));
@@ -821,7 +818,7 @@ fn create_overlay(rect: &RECT, shown_in_screenshots: bool) -> Result<HWND> {
         let window = CreateWindowExW(
             WS_EX_NOREDIRECTIONBITMAP | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             CLASS,
-            w!("Snowmate"),
+            w!("Niphetos"),
             WS_POPUP,
             rect.left,
             rect.top,
@@ -853,7 +850,7 @@ fn create_behind(rect: &RECT, layer: &DesktopLayer) -> Result<HWND> {
         let window = CreateWindowExW(
             WS_EX_NOREDIRECTIONBITMAP | WS_EX_LAYERED | WS_EX_NOACTIVATE,
             CLASS,
-            w!("Snowmate"),
+            w!("Niphetos"),
             WS_CHILD | WS_VISIBLE | WS_DISABLED,
             origin.x,
             origin.y,

@@ -14,7 +14,7 @@ use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegG
 use windows::Win32::System::RemoteDesktop::{NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification};
 use windows::Win32::System::SystemServices::GUID_CONSOLE_DISPLAY_STATE;
 use windows::Win32::System::Threading::{CreateEventW, SetEvent};
-use windows::Win32::UI::Controls::Dialogs::{CC_FULLOPEN, CC_RGBINIT, CHOOSECOLORW, ChooseColorW};
+use windows::Win32::UI::Controls::Dialogs::{CC_ENABLEHOOK, CC_FULLOPEN, CC_RGBINIT, CHOOSECOLORW, ChooseColorW};
 use windows::Win32::UI::HiDpi::{GetDpiForSystem, GetSystemMetricsForDpi};
 use windows::Win32::UI::Shell::{
     NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIM_SETVERSION, NIN_SELECT,
@@ -34,7 +34,7 @@ use crate::welcome::{self, Handlers};
 use snowmate_core::simulation::Mode;
 use snowmate_core::text::{self, tr};
 
-const CLASS: PCWSTR = w!("SnowmateController");
+const CLASS: PCWSTR = w!("NiphetosController");
 const WM_TRAY: u32 = WM_APP + 1;
 const NIN_KEYSELECT: u32 = NIN_SELECT | 1;
 /// Intensity from 0 up in steps of 5%: `ID_SNOWFALL` + the step.
@@ -67,7 +67,6 @@ const ID_DYNAMIC_LIGHTING: u32 = 225;
 const ID_PLACE_LIGHTS: u32 = 226;
 const ID_CLEAR_LIGHTS: u32 = 227;
 const ID_MINECRAFT_SNOW: u32 = 228;
-const ID_OVERLAYS: u32 = 229;
 const ID_SNOW_3D: u32 = 230;
 const ID_SNOWMAN: u32 = 232;
 const ID_SNOWBALL_FIGHT: u32 = 233;
@@ -103,13 +102,15 @@ const ID_LIGHT_COLOR_CUSTOM: u32 = 351;
 /// Light intensity from 0.25x to 2.00x in steps of 0.25x: `ID_LIGHT_INTENSITY_BASE` + step.
 const ID_LIGHT_INTENSITY_BASE: u32 = 355;
 const LIGHT_INTENSITY_STEPS: u32 = 8;
-/// Excluded tasks in `Settings > Exclude Task`: `ID_EXCLUDE_BASE` + index.
-const ID_EXCLUDE_CLEAR: u32 = 369;
-const ID_EXCLUDE_BASE: u32 = 370;
-const MAX_EXCLUDE_TASKS: u32 = 24;
 /// Opacity from 10% up in steps of 5%: `ID_OPACITY` + the step.
 const ID_OPACITY: u32 = 400;
 const OPACITY_STEPS: u32 = 19;
+/// Light source kind: `ID_LIGHT_KIND_BASE` + index.
+const ID_LIGHT_KIND_BASE: u32 = 425;
+const LIGHT_KIND_NAMES: [&str; 4] = ["Hanging Lamp", "Point Light", "Street Stand Light", "Floodlight"];
+/// Snow/leaf pile drag strength from 0.00x to 2.00x in steps of 0.25x: `ID_PILE_DRAG_BASE` + step.
+const ID_PILE_DRAG_BASE: u32 = 435;
+const PILE_DRAG_STEPS: u32 = 9;
 /// The system's menu can't hold a slider: its Opacity submenu offers these, in percent.
 const OPACITY_STOPS: [u32; 5] = [100, 80, 60, 40, 20];
 
@@ -250,7 +251,7 @@ pub fn run() -> Result<()> {
             ..Default::default()
         };
         RegisterClassExW(&class);
-        let window = CreateWindowExW(WINDOW_EX_STYLE(0), CLASS, w!("Snowmate"), WS_OVERLAPPED, 0, 0, 0, 0, None, None, Some(instance.into()), None)?;
+        let window = CreateWindowExW(WINDOW_EX_STYLE(0), CLASS, w!("Niphetos"), WS_OVERLAPPED, 0, 0, 0, 0, None, None, Some(instance.into()), None)?;
         TASKBAR_CREATED.store(RegisterWindowMessageW(w!("TaskbarCreated")), Ordering::Relaxed);
 
         let mut settings = Settings::load();
@@ -518,6 +519,11 @@ fn entries(settings: &Settings, login: bool, sliders: bool) -> Vec<Entry> {
 
     let li_step = ((settings.light_intensity * 4.0).round().clamp(1.0, 8.0) as u32) - 1;
     let li_val = (li_step + 1) as f32 * 0.25;
+    let light_kinds: Vec<Entry> = LIGHT_KIND_NAMES
+        .iter()
+        .enumerate()
+        .map(|(idx, &name)| Entry::choice(ID_LIGHT_KIND_BASE + idx as u32, name, settings.light_kind == idx as u32))
+        .collect();
     let mut light_colors: Vec<Entry> = LIGHT_COLOR_NAMES
         .iter()
         .enumerate()
@@ -530,6 +536,7 @@ fn entries(settings: &Settings, login: bool, sliders: bool) -> Vec<Entry> {
         Entry::toggle(ID_PLACE_LIGHTS, "Middle-Click Places Lights", settings.place_lights, settings.dynamic_lighting),
         Entry::item(ID_CLEAR_LIGHTS, "Clear Lights", false, settings.dynamic_lighting),
         Entry::Separator,
+        Entry::Submenu { label: "Light Source".to_string(), entries: light_kinds },
         Entry::Submenu { label: "Light Color".to_string(), entries: light_colors },
     ];
     if sliders {
@@ -570,44 +577,35 @@ fn entries(settings: &Settings, login: bool, sliders: bool) -> Vec<Entry> {
         Entry::toggle(ID_MAX_PERFORMANCE, tr("performance"), settings.max_performance, true),
     ];
 
-    let mut task_list = snow::running_tasks();
-    for ex in &settings.excluded_tasks {
-        if !task_list.iter().any(|t| t.eq_ignore_ascii_case(ex)) {
-            task_list.push(ex.clone());
-        }
-    }
-    task_list.retain(|t| !t.eq_ignore_ascii_case("snowmate.exe") && !t.eq_ignore_ascii_case("snowmate"));
-    task_list.sort_unstable_by_key(|a| a.to_ascii_lowercase());
-    task_list.truncate(MAX_EXCLUDE_TASKS as usize);
-    let mut exclude_entries: Vec<Entry> = task_list
-        .iter()
-        .enumerate()
-        .map(|(idx, name)| {
-            let is_ex = settings.excluded_tasks.iter().any(|e| e.eq_ignore_ascii_case(name));
-            Entry::toggle(ID_EXCLUDE_BASE + idx as u32, name, is_ex, true)
-        })
-        .collect();
-    if exclude_entries.is_empty() {
-        exclude_entries.push(Entry::item(0, "No tasks detected", false, false));
-    } else if !settings.excluded_tasks.is_empty() {
-        exclude_entries.push(Entry::Separator);
-        exclude_entries.push(Entry::item(ID_EXCLUDE_CLEAR, "Clear Excluded Tasks", false, true));
-    }
-
     let mut general_entries = vec![Entry::toggle(ID_LOGIN, tr("login"), login, true)];
     if !store::packaged() {
         general_entries.push(Entry::item(ID_UPDATES, tr("updates"), false, true));
     }
 
+    let pd_step = (settings.pile_drag * 4.0).round().clamp(0.0, 8.0) as u32;
+    let pd_val = pd_step as f32 * 0.25;
+    let pd_label = if pd_step == 0 { "Off".to_string() } else { format!("{pd_val:.2}x") };
     let mut options = behavior;
+    options.push(Entry::toggle(ID_DEEP, tr("deep"), settings.deep_interaction, settings.snow_on_windows));
+    if sliders {
+        options.push(Entry::header("Pile Drag"));
+        options.push(Entry::slider(ID_PILE_DRAG_BASE, pd_step, PILE_DRAG_STEPS, &pd_label));
+    } else {
+        let pile_drag_entries = [0u32, 2, 4, 6, 8]
+            .into_iter()
+            .map(|s| {
+                let label = if s == 0 { "Off".to_string() } else { format!("{:.2}x", s as f32 * 0.25) };
+                Entry::choice(ID_PILE_DRAG_BASE + s, &label, pd_step == s)
+            })
+            .collect();
+        options.push(Entry::Submenu { label: "Pile Drag".to_string(), entries: pile_drag_entries });
+    }
     options.extend([
-        Entry::toggle(ID_DEEP, tr("deep"), settings.deep_interaction, settings.snow_on_windows),
         Entry::Separator,
         Entry::Submenu { label: "Atmosphere".to_string(), entries: atmos },
         Entry::Submenu { label: "Snow & Effects".to_string(), entries: snow_entries },
         Entry::Submenu { label: "Dynamic Lighting".to_string(), entries: lighting_entries },
         Entry::Submenu { label: "Swirl".to_string(), entries: swirl_entries },
-        Entry::Submenu { label: "Exclude Task".to_string(), entries: exclude_entries },
         Entry::Separator,
         Entry::Submenu { label: tr("display").to_string(), entries: display_entries },
         Entry::Submenu { label: tr("general").to_string(), entries: general_entries },
@@ -655,10 +653,7 @@ fn entries(settings: &Settings, login: bool, sliders: bool) -> Vec<Entry> {
 /// Top to bottom, as they lie on the screen. Rain splashes on the ground whatever it says, so with only rain falling
 /// there is just the windows.
 fn accumulate(settings: &Settings, heaps: bool, drawn: bool) -> Vec<Entry> {
-    let mut surfaces = vec![
-        (ID_WINDOWS, Icon::Windows, tr("surface.windows"), settings.snow_on_windows),
-        (ID_OVERLAYS, Icon::Overlays, "PopUp", settings.snow_on_overlays),
-    ];
+    let mut surfaces = vec![(ID_WINDOWS, Icon::Windows, tr("surface.windows"), settings.snow_on_windows)];
     if heaps {
         surfaces.push((ID_GROUND, Icon::Ground, tr("surface.ground"), settings.ground));
     }
@@ -784,10 +779,7 @@ fn choose(window: HWND, chosen: u32, login: bool) {
             let settings = &mut app.settings;
             let is_snow = settings.picked.modes().contains(&Mode::Snow);
             let command = match chosen {
-                ID_SNOW_3D | ID_SNOWMAN | ID_SNOWBALL_FIGHT
-                | ID_TEMP_FREEZING | ID_TEMP_COLD | ID_TEMP_MILD | ID_TEMP_WARM
-                    if !is_snow =>
-                {
+                ID_SNOW_3D | ID_SNOWMAN | ID_SNOWBALL_FIGHT | ID_TEMP_FREEZING | ID_TEMP_COLD | ID_TEMP_MILD | ID_TEMP_WARM if !is_snow => {
                     return;
                 }
                 id if (ID_TEMP_BASE..ID_TEMP_BASE + TEMP_STEPS).contains(&id) => {
@@ -818,24 +810,38 @@ fn choose(window: HWND, chosen: u32, login: bool) {
                     settings.swirl_radius = radius;
                     Command::SwirlRadius(radius)
                 }
+                id if (ID_LIGHT_KIND_BASE..ID_LIGHT_KIND_BASE + LIGHT_KIND_NAMES.len() as u32).contains(&id) => {
+                    let kind = id - ID_LIGHT_KIND_BASE;
+                    settings.light_kind = kind;
+                    Command::LightKind(kind)
+                }
+                id if (ID_PILE_DRAG_BASE..ID_PILE_DRAG_BASE + PILE_DRAG_STEPS).contains(&id) => {
+                    let val = (id - ID_PILE_DRAG_BASE) as f32 * 0.25;
+                    settings.pile_drag = val;
+                    Command::PileDrag(val)
+                }
                 id if (ID_LIGHT_COLOR_BASE..ID_LIGHT_COLOR_BASE + LIGHT_COLOR_NAMES.len() as u32).contains(&id) => {
                     let idx = id - ID_LIGHT_COLOR_BASE;
                     settings.light_color = idx;
                     Command::LightColor(idx, settings.custom_light_color)
                 }
                 ID_LIGHT_COLOR_CUSTOM => {
-                    let c = settings.custom_light_color;
-                    let init_cr = COLORREF(((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF));
+                    let prev_idx = settings.light_color;
+                    let prev_rgb = settings.custom_light_color;
+                    let init_cr = COLORREF(((prev_rgb & 0xFF) << 16) | (prev_rgb & 0xFF00) | ((prev_rgb >> 16) & 0xFF));
                     let mut custom_palette = [init_cr; 16];
+                    COLOR_PREVIEW_LAST.with(|cell| cell.set(prev_rgb));
                     let mut cc = CHOOSECOLORW {
                         lStructSize: size_of::<CHOOSECOLORW>() as u32,
                         hwndOwner: window,
                         rgbResult: init_cr,
                         lpCustColors: custom_palette.as_mut_ptr(),
-                        Flags: CC_FULLOPEN | CC_RGBINIT,
+                        Flags: CC_FULLOPEN | CC_RGBINIT | CC_ENABLEHOOK,
+                        lpfnHook: Some(color_hook),
                         ..Default::default()
                     };
-                    if unsafe { ChooseColorW(&mut cc) }.as_bool() {
+                    let ok = unsafe { ChooseColorW(&mut cc) }.as_bool();
+                    if ok {
                         let rgb = cc.rgbResult.0;
                         let r = rgb & 0xFF;
                         let g = (rgb >> 8) & 0xFF;
@@ -845,39 +851,13 @@ fn choose(window: HWND, chosen: u32, login: bool) {
                         settings.custom_light_color = packed;
                         Command::LightColor(6, packed)
                     } else {
-                        return;
+                        Command::LightColor(prev_idx, prev_rgb)
                     }
                 }
                 id if (ID_LIGHT_INTENSITY_BASE..ID_LIGHT_INTENSITY_BASE + LIGHT_INTENSITY_STEPS).contains(&id) => {
                     let val = ((id - ID_LIGHT_INTENSITY_BASE) + 1) as f32 * 0.25;
                     settings.light_intensity = val;
                     Command::LightIntensity(val)
-                }
-                ID_OVERLAYS => {
-                    settings.snow_on_overlays = !settings.snow_on_overlays;
-                    Command::SnowOnOverlays(settings.snow_on_overlays)
-                }
-                ID_EXCLUDE_CLEAR => {
-                    settings.excluded_tasks.clear();
-                    Command::ExcludedTasks(Vec::new())
-                }
-                id if (ID_EXCLUDE_BASE..ID_EXCLUDE_BASE + MAX_EXCLUDE_TASKS).contains(&id) => {
-                    let mut task_list = snow::running_tasks();
-                    for ex in &settings.excluded_tasks {
-                        if !task_list.iter().any(|t| t.eq_ignore_ascii_case(ex)) {
-                            task_list.push(ex.clone());
-                        }
-                    }
-                    task_list.retain(|t| !t.eq_ignore_ascii_case("snowmate.exe") && !t.eq_ignore_ascii_case("snowmate"));
-                    task_list.sort_unstable_by_key(|a| a.to_ascii_lowercase());
-                    let idx = (id - ID_EXCLUDE_BASE) as usize;
-                    let Some(name) = task_list.get(idx).cloned() else { return };
-                    if let Some(pos) = settings.excluded_tasks.iter().position(|e| e.eq_ignore_ascii_case(&name)) {
-                        settings.excluded_tasks.swap_remove(pos);
-                    } else {
-                        settings.excluded_tasks.push(name);
-                    }
-                    Command::ExcludedTasks(settings.excluded_tasks.clone())
                 }
                 ID_GROUND => {
                     settings.ground = !settings.ground;
@@ -1053,7 +1033,7 @@ fn updated(window: HWND, result: std::result::Result<Option<Release>, String>, a
 
 fn message(window: HWND, text: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
     let text: Vec<u16> = text.encode_utf16().chain([0]).collect();
-    unsafe { MessageBoxW(Some(window), PCWSTR(text.as_ptr()), w!("Snowmate"), style | MB_SETFOREGROUND | MB_TOPMOST) }
+    unsafe { MessageBoxW(Some(window), PCWSTR(text.as_ptr()), w!("Niphetos"), style | MB_SETFOREGROUND | MB_TOPMOST) }
 }
 
 /// A notification from the tray icon.
@@ -1151,7 +1131,7 @@ fn add_tray_icon(window: HWND, icon: HICON) {
         hIcon: icon,
         ..Default::default()
     };
-    for (slot, unit) in data.szTip.iter_mut().zip("Snowmate".encode_utf16()) {
+    for (slot, unit) in data.szTip.iter_mut().zip("Niphetos".encode_utf16()) {
         *slot = unit;
     }
     unsafe {
@@ -1167,4 +1147,45 @@ fn remove_tray_icon(window: HWND) {
     unsafe {
         let _ = Shell_NotifyIconW(NIM_DELETE, &data);
     }
+}
+
+thread_local! {
+    static COLOR_PREVIEW_LAST: Cell<u32> = const { Cell::new(0) };
+}
+
+/// Polls the Windows ChooseColor dialog's RGB edit boxes so lamp colors update live without clicking OK.
+unsafe extern "system" fn color_hook(hdlg: HWND, msg: u32, _wparam: WPARAM, _lparam: LPARAM) -> usize {
+    const COLOR_RED: i32 = 706;
+    const COLOR_GREEN: i32 = 707;
+    const COLOR_BLUE: i32 = 708;
+    match msg {
+        WM_INITDIALOG => unsafe {
+            let _ = SetTimer(Some(hdlg), 1, 33, None);
+        },
+        WM_TIMER => {
+            let mut ok_r = windows::core::BOOL(0);
+            let mut ok_g = windows::core::BOOL(0);
+            let mut ok_b = windows::core::BOOL(0);
+            let r = unsafe { GetDlgItemInt(hdlg, COLOR_RED, Some(&mut ok_r), false) };
+            let g = unsafe { GetDlgItemInt(hdlg, COLOR_GREEN, Some(&mut ok_g), false) };
+            let b = unsafe { GetDlgItemInt(hdlg, COLOR_BLUE, Some(&mut ok_b), false) };
+            if ok_r.as_bool() && ok_g.as_bool() && ok_b.as_bool() && r <= 255 && g <= 255 && b <= 255 {
+                let packed = (r << 16) | (g << 8) | b;
+                let prev = COLOR_PREVIEW_LAST.with(|cell| cell.get());
+                if packed != prev {
+                    COLOR_PREVIEW_LAST.with(|cell| cell.set(packed));
+                    APP.with_borrow(|app| {
+                        if let Some(app) = app {
+                            let _ = app.commands.send(Command::LightColor(6, packed));
+                        }
+                    });
+                }
+            }
+        }
+        WM_DESTROY => unsafe {
+            let _ = KillTimer(Some(hdlg), 1);
+        },
+        _ => {}
+    }
+    0
 }
